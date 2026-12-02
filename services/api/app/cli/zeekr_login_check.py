@@ -50,6 +50,7 @@ from typing import Any
 from app.adapters.zeekr_error import (
     KNOWN_MESSAGES,
     LIBRARY_PACKAGE,
+    build_client_class,
     failing_stage,
     failure_hint,
 )
@@ -243,9 +244,7 @@ def dump_values(
 
 
 def _build_client(**kwargs: Any) -> Any:
-    from zeekr_ev_api.client import ZeekrClient  # type: ignore[import-untyped]
-
-    return ZeekrClient(**kwargs)
+    return build_client_class()(**kwargs)
 
 
 def _silent_logger() -> logging.Logger:

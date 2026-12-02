@@ -288,3 +288,11 @@ Two read-only review agents (security, QA) reported no High finding. Actioned, w
 - **Position as a result:** a rule's `location` condition works out inside or outside the geofence in memory and keeps only true or false. The position and the distance are never stored, logged, returned or sent.
 - **Central locking in a push:** the fixed text "Central locking: Locked.", "Central locking: Unlocked." or "Central locking: no reading." may be sent to the saved phones. It passes through the phone maker's push service. This widens the 2026-11-15 approval, which was for the Vehicle card only.
 - **Unchanged:** read-only calls, no command to the car, no door, trunk or window lock fields. See ADR-015 and `docs/architecture/vehicle-status-codes.md`.
+
+## Amendment (APPROVED by the owner, 2026-12-03; built, not released): the failed read says where and how it failed
+
+- **Why:** from 2026-12-02 the login failed at the library's `_check_user` step on the host and on the Mac, and the log said only "1 of 5". The library raises a fixed `AuthException("User check failed")` and drops Zeekr's reply, so the cause could not be read.
+- **Log line (released as `v0.9.35`):** the failed-read line and the login helper now end with the exception class, the library function and line, and a server code only when one follows a key like `code`. No message text.
+- **Reply shape (this change):** `build_client_class` in `app/adapters/zeekr_error.py` returns the library client with one override, `_check_user`. It makes the same single call and raises the same exception, and keeps a summary of the reply: whether `success` was true, false or missing; the HTTP status when the body was not JSON; a code only when it is 3 to 7 digits; and the top-level key names that are plain words (up to 12). Both the app and the helper build their client through it.
+- **Never kept:** any message text, the account, a token, a header or any other value. A test with canary values checks this.
+- **Limits:** it depends on the private name `_check_user` in `zeekr-ev-api==0.1.15`. If the library has no such method, the plain client is used and the log line is as before. What the key names and codes mean is `unverified`. It adds no Zeekr call and does not fix the login.

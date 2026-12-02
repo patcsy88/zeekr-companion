@@ -28,7 +28,7 @@ from typing import Any
 from pydantic import SecretStr
 
 from app.adapters.telemetry import Reading, TyrePressures
-from app.adapters.zeekr_error import describe
+from app.adapters.zeekr_error import build_client_class, describe
 from app.clock import today_kl
 from app.config import ZEEKR_LIVE_FIELDS, Settings
 from app.live_limits import (
@@ -394,9 +394,7 @@ def _silent_logger() -> logging.Logger:
 
 
 def _build_client(settings: ZeekrSettings) -> Any:
-    from zeekr_ev_api.client import ZeekrClient  # type: ignore[import-untyped]
-
-    return ZeekrClient(
+    return build_client_class()(
         username=settings.username,
         password=settings.password,
         country_code=settings.country_code,
