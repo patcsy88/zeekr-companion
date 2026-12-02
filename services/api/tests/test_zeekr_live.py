@@ -781,3 +781,29 @@ def test_the_second_read_does_not_add_logins() -> None:
     for _ in range(3):
         source()
     assert client.logins == 1
+
+
+def test_failed_read_logs_the_class_and_step_but_no_text(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    def source() -> dict[str, Any]:
+        raise ZeekrReadError("Zeekr read failed", "AuthException in _check_user (line 295)")
+
+    live = provider(source, Clock())
+    caplog.set_level(logging.WARNING)
+    live.read_odometer()
+    assert "Zeekr read failed (1 of 5): AuthException in _check_user (line 295)" in caplog.text
+
+
+def test_source_failure_carries_a_safe_description_not_the_text() -> None:
+    class Boom:
+        def login(self) -> None:
+            raise RuntimeError(f"token {CANARY} code: 12345")
+
+    from app.adapters.zeekr_live import ZeekrStatusSource
+
+    source = ZeekrStatusSource(object(), client_factory=lambda _s: Boom())  # type: ignore[arg-type]
+    with pytest.raises(ZeekrReadError) as caught:
+        source()
+    assert "RuntimeError" in caught.value.detail and "code 12345" in caught.value.detail
+    assert CANARY not in caught.value.detail and CANARY not in str(caught.value)

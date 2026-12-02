@@ -44,9 +44,17 @@ import logging
 import os
 import re
 import sys
-import traceback
 from collections.abc import Callable, Mapping
 from typing import Any
+
+from app.adapters.zeekr_error import (
+    KNOWN_MESSAGES,
+    LIBRARY_PACKAGE,
+    failing_stage,
+    failure_hint,
+)
+
+__all__ = ["KNOWN_MESSAGES", "LIBRARY_PACKAGE", "failing_stage", "failure_hint"]
 
 CONFIRM_VARIABLE = "ZEEKR_LOGIN_CHECK_CONFIRM"
 CONFIRM_VALUE = "one-attempt"
@@ -232,54 +240,6 @@ def dump_values(
 
     walk(status, "$", 0, False)
     return lines
-
-
-LIBRARY_PACKAGE = "zeekr_ev_api"
-
-
-def failing_stage(exc: BaseException) -> str:
-    """Where in the library the exception came from: function name and line, never any text.
-
-    The login runs a fixed chain of steps, so the innermost library function says which step
-    failed (for example `_check_user`, `_do_login_request` or `_bearer_login`).
-    """
-    found = "unknown"
-    for frame, line in traceback.walk_tb(exc.__traceback__):
-        module = str(frame.f_globals.get("__name__", ""))
-        if module == LIBRARY_PACKAGE or module.startswith(LIBRARY_PACKAGE + "."):
-            found = f"{frame.f_code.co_name} (line {line})"
-    return found
-
-
-KNOWN_MESSAGES = (
-    "Signature authentication failed",
-    "Decrypt X-VIN failed",
-    "Invalid access key",
-    "Token expired",
-)
-_CODE_PATTERN = re.compile(
-    r"""["']?(?:code|errCode|errorCode|resultCode|status)["']?\s*[:=]\s*["']?(\d{3,7})["']?(?![\w-])"""
-)
-
-
-def failure_hint(exc: BaseException) -> str:
-    """A server error number and a known phrase from the exception text, or nothing.
-
-    The text can hold tokens, so nothing from it is copied except digits that follow a key named
-    like `code`, and a phrase is printed from our own fixed list, never from the text itself.
-    """
-    text = str(exc)
-    codes = []
-    for match in _CODE_PATTERN.finditer(text):
-        if match.group(1) not in codes:
-            codes.append(match.group(1))
-    phrases = [phrase for phrase in KNOWN_MESSAGES if phrase.lower() in text.lower()]
-    parts = []
-    if codes:
-        parts.append("code " + ", ".join(codes[:3]))
-    if phrases:
-        parts.append("message matches: " + "; ".join(phrases))
-    return " | ".join(parts) if parts else "no known code or message found"
 
 
 def _build_client(**kwargs: Any) -> Any:

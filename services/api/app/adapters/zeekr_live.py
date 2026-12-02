@@ -28,6 +28,7 @@ from typing import Any
 from pydantic import SecretStr
 
 from app.adapters.telemetry import Reading, TyrePressures
+from app.adapters.zeekr_error import describe
 from app.clock import today_kl
 from app.config import ZEEKR_LIVE_FIELDS, Settings
 from app.live_limits import (
@@ -65,7 +66,15 @@ CENTRAL_LOCK_PATH = (_AVS, "drivingSafetyStatus", "centralLockingStatus")
 
 
 class ZeekrReadError(Exception):
-    """A read failed. The message is fixed text; it never carries anything the server sent."""
+    """A read failed. The message is fixed text; it never carries anything the server sent.
+
+    `detail` is the safe description from `zeekr_error.describe` (class, library step, code), or
+    empty. It is for the log line only.
+    """
+
+    def __init__(self, message: str, detail: str = "") -> None:
+        super().__init__(message)
+        self.detail = detail
 
 
 @dataclass(frozen=True)
@@ -444,9 +453,9 @@ class ZeekrStatusSource:
         except ZeekrReadError:
             self._client = None
             raise
-        except Exception:
+        except Exception as exc:
             self._client = None
-            raise ZeekrReadError("Zeekr read failed") from None
+            raise ZeekrReadError("Zeekr read failed", describe(exc)) from None
 
     def __call__(self) -> Mapping[str, Any]:
         try:
@@ -455,9 +464,9 @@ class ZeekrStatusSource:
         except ZeekrReadError:
             self._client = None
             raise
-        except Exception:
+        except Exception as exc:
             self._client = None
-            raise ZeekrReadError("Zeekr read failed") from None
+            raise ZeekrReadError("Zeekr read failed", describe(exc)) from None
         if not isinstance(status, Mapping):
             raise ZeekrReadError("Zeekr status was not an object")
         return {**status, REMOTE_STATE_KEY: self._sentry_state(vehicles)}
@@ -551,7 +560,7 @@ class ZeekrLiveTelemetryProvider:
             self._geofence = map_geofence(raw)
             self._central_locked = map_central_lock(raw)
             self._engine_status = map_engine_status(raw)
-        except Exception:
+        except Exception as exc:
             self._failures += 1
             self._geofence = None
             self._central_locked = None
@@ -562,7 +571,13 @@ class ZeekrLiveTelemetryProvider:
             )
             self._next_try = self._clock() + wait
             self._snapshot = None
-            log.warning("Zeekr read failed (%d of %d)", self._failures, self._max_failures)
+            detail = exc.detail if isinstance(exc, ZeekrReadError) else ""
+            log.warning(
+                "Zeekr read failed (%d of %d)%s",
+                self._failures,
+                self._max_failures,
+                f": {detail}" if detail else "",
+            )
             if self._failures >= self._max_failures:
                 log.warning("Zeekr reads stopped until the app restarts")
         else:

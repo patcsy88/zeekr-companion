@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 
+from app.adapters import zeekr_error
 from app.cli import zeekr_login_check as check
 
 CANARY = "CANARY-VALUE-9f3a"
@@ -129,7 +130,7 @@ def _bearer_login_stand_in() -> None:
 def test_failing_stage_names_the_library_function_and_no_text(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(check, "LIBRARY_PACKAGE", __name__)
+    monkeypatch.setattr(zeekr_error, "LIBRARY_PACKAGE", __name__)
     try:
         _bearer_login_stand_in()
     except RuntimeError as exc:
@@ -148,7 +149,7 @@ def test_failing_stage_is_unknown_outside_the_library() -> None:
 def test_login_failure_line_has_the_stage_and_no_text(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(check, "LIBRARY_PACKAGE", __name__)
+    monkeypatch.setattr(zeekr_error, "LIBRARY_PACKAGE", __name__)
     code, out, err, _ = run(capsys, login_error=True)
     assert code == 1
     assert "RuntimeError in FakeClient.login (line " not in err  # co_name is the bare name
