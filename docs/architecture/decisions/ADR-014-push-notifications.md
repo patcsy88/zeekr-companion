@@ -84,3 +84,7 @@ Reminder notifications, expense or warranty notifications, any command from a no
 
 - Notification rules send through the same sender to the same saved phones, with fixed text. The tap target for a rule push is the Vehicle tab. Geofence pushes keep opening the Sentry tab.
 - No new service, library or key. The `push.py` payload `url` becomes a parameter, with `/sentry` the default.
+
+## Amendment (APPROVED by the owner, 2026-12-04; built, not released): the rule name as the text
+
+A rule may choose the rule's name as its push text (ADR-015 amendment of 2026-12-04). The name is typed by the owner and goes to the saved phones through the phone maker's push service. The tap target is still the Vehicle tab. The default is still the fixed Central locking text.

@@ -27,6 +27,11 @@ NOW = dt.datetime(2026, 11, 21, 12, 0, tzinfo=dt.UTC)
 VS = {"field": "vehicle_status", "codes": ["0", "1"]}
 ENG = {"field": "engine_status", "codes": ["engine-off"]}
 GEAR = {"field": "gear", "codes": ["0"]}
+LOCK = {"field": "central_locking", "codes": ["1"]}
+UNLOCK = {"field": "central_locking", "codes": ["0"]}
+BAT = {"field": "battery_percent", "op": "below", "value": 20}
+TYRE = {"field": "tyre_pressure", "op": "below", "value": 200}
+V12 = {"field": "battery_12v", "op": "below", "value": 12.0}
 LOC = {"field": "location", "where": "outside", "radius_km": 5}
 
 
@@ -58,6 +63,32 @@ GOOD = RuleReading(vehicle_status="1", engine_status="engine-off", gear="0", nea
         ("any", [VS, ENG], RuleReading(vehicle_status="2", engine_status="ready"), False),
         ("any", [VS, ENG], RuleReading(vehicle_status="2"), None),
         ("any", [VS, ENG], RuleReading(vehicle_status="1"), True),  # a true settles it
+        ("all", [LOCK], RuleReading(central_locking="1"), True),
+        ("all", [LOCK], RuleReading(central_locking="0"), False),
+        ("all", [UNLOCK], RuleReading(central_locking="0"), True),
+        ("all", [{**LOCK, "codes": ["1", "0"]}], RuleReading(central_locking="0"), True),
+        ("all", [LOCK], RuleReading(), None),  # no lock reading: not evaluated
+        ("all", [LOCK, VS], RuleReading(vehicle_status="2"), False),  # a false settles it
+        ("all", [LOCK, VS], RuleReading(vehicle_status="1"), None),
+        ("any", [LOCK, VS], RuleReading(vehicle_status="1"), True),  # a true settles it
+        ("any", [LOCK, VS], RuleReading(vehicle_status="2"), None),
+        ("all", [LOCK], RuleReading(stale=True, central_locking="1"), None),
+        ("all", [BAT], RuleReading(battery_percent=19.9), True),
+        ("all", [BAT], RuleReading(battery_percent=20.0), False),  # strict: 20 is not below 20
+        ("all", [{**BAT, "op": "above"}], RuleReading(battery_percent=20.1), True),
+        ("all", [{**BAT, "op": "above"}], RuleReading(battery_percent=20.0), False),
+        ("all", [BAT], RuleReading(), None),
+        ("all", [BAT], RuleReading(stale=True, battery_percent=5), None),
+        ("all", [TYRE], RuleReading(tyres_kpa=(250, 250, 199, 250)), True),  # any tyre
+        ("all", [TYRE], RuleReading(tyres_kpa=(250, 250, 200, 250)), False),
+        ("all", [{**TYRE, "op": "above"}], RuleReading(tyres_kpa=(250, 201, 190, 190)), True),
+        ("all", [TYRE], RuleReading(tyres_kpa=None), None),  # not all four read
+        ("all", [V12], RuleReading(battery_12v=11.9), True),
+        ("all", [V12], RuleReading(battery_12v=12.0), False),
+        ("all", [V12], RuleReading(), None),
+        ("any", [BAT, V12], RuleReading(battery_12v=11.0), True),
+        ("any", [BAT, V12], RuleReading(battery_12v=13.0), None),
+        ("all", [BAT, V12], RuleReading(battery_12v=13.0), False),
         ("all", [GEAR], GOOD, True),
         ("all", [GEAR], RuleReading(gear="3"), False),
         ("all", [LOC], GOOD, True),  # 9 km away, outside a 5 km radius
@@ -156,10 +187,30 @@ def test_options_are_exact(client: TestClient, auth_headers: dict[str, str]) -> 
         "vehicle_status": ["0", "1", "2", "3", "4", "13"],
         "engine_status": ["engine-off", "engine-running", "ready", "charging"],
         "gear": ["0", "1", "2", "3"],
+        "central_locking": ["1", "0"],
         "location": ["outside", "inside"],
     }
-    assert all(o["verified"] is False for f in j["fields"] for o in f["options"])
+    lock = next(f for f in j["fields"] if f["field"] == "central_locking")
+    assert lock["name"] == "Central locking"
+    assert [(o["label"], o["verified"]) for o in lock["options"]] == [
+        ("Locked", True),
+        ("Unlocked", True),
+    ]
+    assert all(
+        o["verified"] is False
+        for f in j["fields"]
+        if f["field"] != "central_locking"
+        for o in f["options"]
+    )
     assert [m["code"] for m in j["match"]] == ["all", "any"]
+    assert [(n["field"], n["unit"], n["min"], n["max"], n["step"]) for n in j["numbers"]] == [
+        ("battery_percent", "%", 0, 100, 1),
+        ("tyre_pressure", "kPa", 50, 500, 1),
+        ("battery_12v", "V", 6, 20, 0.1),
+    ]
+    assert all(n["verified"] is False for n in j["numbers"])
+    assert [o["code"] for o in j["ops"]] == ["below", "above"]
+    assert [o["code"] for o in j["messages"]] == ["central_locking", "rule_name"]
     assert j["limits"] == {
         "max_rules": 5,
         "max_conditions": 4,
@@ -185,7 +236,7 @@ def test_options_say_when_push_is_set_up(client: TestClient, auth_headers: dict[
 
 def test_create_list_replace_delete(client: TestClient, auth_headers: dict[str, str]) -> None:
     assert client.get(URL, headers=auth_headers).json() == []
-    made = make(client, auth_headers, conditions=[VS, ENG, GEAR, LOC])
+    made = make(client, auth_headers, conditions=[LOCK, ENG, GEAR, LOC])
     assert made["match"] == "all" and made["enabled"] is True and made["cooldown_minutes"] == 10
     assert made["last_matched"] is None and made["last_sent_at"] is None
     assert made["last_result"] == "not checked yet"
@@ -233,6 +284,27 @@ def test_the_sixth_rule_is_409(client: TestClient, auth_headers: dict[str, str])
         {"conditions": [{"field": "vehicle_status", "codes": ["1", "1"]}]},
         {"conditions": [{"field": "engine_status", "codes": ["engine_off"]}]},
         {"conditions": [{"field": "gear", "codes": ["4"]}]},
+        {"conditions": [{"field": "central_locking", "codes": ["2"]}]},
+        {"conditions": [{"field": "central_locking", "codes": ["locked"]}]},
+        {"conditions": [{"field": "central_locking", "codes": []}]},
+        {"conditions": [{"field": "central_locking", "codes": ["1", "1"]}]},
+        {"conditions": [LOCK, UNLOCK]},  # a field twice
+        {"message": "plate"},
+        {"message": None},
+        {"conditions": [{"field": "battery_percent", "op": "below", "value": 101}]},
+        {"conditions": [{"field": "battery_percent", "op": "below", "value": -1}]},
+        {"conditions": [{"field": "battery_percent", "op": "below", "value": 20.5}]},
+        {"conditions": [{"field": "battery_percent", "op": "below", "value": "20"}]},
+        {"conditions": [{"field": "battery_percent", "op": "near", "value": 20}]},
+        {"conditions": [{"field": "battery_percent", "value": 20}]},
+        {"conditions": [{"field": "tyre_pressure", "op": "below", "value": 49}]},
+        {"conditions": [{"field": "tyre_pressure", "op": "below", "value": 501}]},
+        {"conditions": [{"field": "tyre_pressure", "op": "below", "value": 200.5}]},
+        {"conditions": [{"field": "battery_12v", "op": "below", "value": 5.9}]},
+        {"conditions": [{"field": "battery_12v", "op": "below", "value": 20.1}]},
+        {"conditions": [{"field": "battery_12v", "op": "below", "value": 12.05}]},
+        {"conditions": [{"field": "battery_12v", "op": "below", "value": "12"}]},
+        {"conditions": [BAT, BAT]},  # a field twice
         {"conditions": [{"field": "vehicle_status", "codes": ["1"], "extra": 1}]},
         {"conditions": [{"field": "location", "where": "near", "radius_km": 5}]},
         {"conditions": [{"field": "location", "where": "outside", "radius_km": 0}]},
@@ -319,5 +391,41 @@ def test_no_reading_or_place_in_responses_or_logs(
         caplog.text,
     ]
     for t in texts:
-        for word in ("latitude", "longitude", "distance", "home_lat", "central_lock"):
-            assert word not in t.lower()
+        # The field name `central_locking` and the labels Locked and Unlocked are rule choices
+        # (ADR-015 amendment 2026-12-04), not readings. The push sentence must still not appear.
+        t = t.lower().replace("central_locking", "")
+        for word in ("latitude", "longitude", "distance", "home_lat", "central_lock", "locking:"):
+            assert word not in t
+
+
+def test_numeric_conditions_and_the_message_are_saved(
+    client: TestClient, auth_headers: dict[str, str]
+) -> None:
+    made = make(client, auth_headers, conditions=[BAT, TYRE, V12], message="rule_name")
+    assert made["message"] == "rule_name"
+    assert made["conditions"] == [BAT, TYRE, V12]
+    assert make(client, auth_headers)["message"] == "central_locking"  # the default
+    ints = {"field": "battery_12v", "op": "above", "value": 13}
+    assert make(client, auth_headers, conditions=[ints])["conditions"] == [ints]
+
+
+def test_changing_only_the_message_keeps_the_last_result(
+    client: TestClient, auth_headers: dict[str, str]
+) -> None:
+    from sqlalchemy import text
+
+    made = make(client, auth_headers)
+    with client.app.state.engine.begin() as conn:  # type: ignore[attr-defined]
+        conn.execute(
+            text("UPDATE notification_rules SET last_matched = true WHERE id = :id"),
+            {"id": made["id"]},
+        )
+    put = client.put(f"{URL}/{made['id']}", json=rule(message="rule_name"), headers=auth_headers)
+    assert put.status_code == 200 and put.json()["message"] == "rule_name"
+    assert put.json()["last_matched"] is True
+    edit = client.put(
+        f"{URL}/{made['id']}",
+        json=rule(conditions=[BAT], message="rule_name"),
+        headers=auth_headers,
+    )
+    assert edit.json()["last_matched"] is None

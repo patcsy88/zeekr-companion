@@ -41,6 +41,43 @@ function options(over: Partial<NotificationRuleOptions> = {}): NotificationRuleO
         ],
       },
     ],
+    numbers: [
+      {
+        field: 'battery_percent',
+        name: 'Battery',
+        unit: '%',
+        min: 0,
+        max: 100,
+        step: 1,
+        verified: false,
+      },
+      {
+        field: 'tyre_pressure',
+        name: 'Tyre pressure (any tyre)',
+        unit: 'kPa',
+        min: 50,
+        max: 500,
+        step: 1,
+        verified: false,
+      },
+      {
+        field: 'battery_12v',
+        name: '12 V battery',
+        unit: 'V',
+        min: 6,
+        max: 20,
+        step: 0.1,
+        verified: false,
+      },
+    ],
+    ops: [
+      { code: 'below', label: 'Below', verified: true },
+      { code: 'above', label: 'Above', verified: true },
+    ],
+    messages: [
+      { code: 'central_locking', label: 'Central locking text', verified: true },
+      { code: 'rule_name', label: "The rule's name", verified: true },
+    ],
     match: [
       { code: 'all', label: 'All conditions (AND)', verified: false },
       { code: 'any', label: 'Any condition (OR)', verified: false },
@@ -63,6 +100,7 @@ function rule(over: Partial<NotificationRule> = {}): NotificationRule {
     id: ID,
     name: 'Parked and off',
     match: 'all',
+    message: 'central_locking',
     enabled: true,
     cooldown_minutes: 10,
     conditions: [
@@ -237,6 +275,7 @@ describe('rules: add and edit', () => {
       expect(sent).toEqual({
         name: 'Parked and off',
         match: 'all',
+        message: 'central_locking',
         cooldown_minutes: 10,
         enabled: true,
         conditions: [
@@ -395,6 +434,99 @@ describe('rules: add and edit', () => {
       expect(url).toBe(`/api/v1/notification-rules/${ID}`);
     });
     expect(body).toMatchObject({ cooldown_minutes: 0, match: 'any' });
+  });
+
+  it('puts the number conditions and the message in the request', async () => {
+    const user = open([]);
+    let sent: { conditions?: unknown; message?: unknown } = {};
+    server.use(
+      http.post('*/api/v1/notification-rules', async ({ request }) => {
+        sent = (await request.json()) as typeof sent;
+        return HttpResponse.json(rule(), { status: 201 });
+      }),
+    );
+    render(<App />);
+    const form = await newRule(user);
+    await user.type(within(form).getByLabelText('Name'), 'Low');
+    await user.selectOptions(within(form).getByLabelText('Battery'), 'below');
+    await user.type(within(form).getByLabelText('Battery limit (%)'), '20');
+    await user.selectOptions(within(form).getByLabelText('Tyre pressure (any tyre)'), 'below');
+    await user.type(within(form).getByLabelText('Tyre pressure (any tyre) limit (kPa)'), '200');
+    await user.selectOptions(within(form).getByLabelText('12 V battery'), 'above');
+    await user.type(within(form).getByLabelText('12 V battery limit (V)'), '12.5');
+    await user.selectOptions(within(form).getByLabelText('Message'), 'rule_name');
+    await user.click(within(form).getByRole('button', { name: 'Save rule' }));
+    await waitFor(() => {
+      expect(sent.message).toBe('rule_name');
+    });
+    expect(sent.conditions).toEqual([
+      { field: 'battery_percent', op: 'below', value: 20 },
+      { field: 'tyre_pressure', op: 'below', value: 200 },
+      { field: 'battery_12v', op: 'above', value: 12.5 },
+    ]);
+  });
+
+  it.each([
+    ['Battery', 'Battery limit (%)', '101', 'Battery must be a whole number from 0 to 100 %.'],
+    ['Battery', 'Battery limit (%)', '20.5', 'Battery must be a whole number from 0 to 100 %.'],
+    ['Battery', 'Battery limit (%)', '', 'Battery must be a whole number from 0 to 100 %.'],
+    [
+      'Tyre pressure (any tyre)',
+      'Tyre pressure (any tyre) limit (kPa)',
+      '49',
+      'Tyre pressure (any tyre) must be a whole number from 50 to 500 kPa.',
+    ],
+    [
+      '12 V battery',
+      '12 V battery limit (V)',
+      '12.05',
+      '12 V battery must be a number in steps of 0.1 from 6 to 20 V.',
+    ],
+    [
+      '12 V battery',
+      '12 V battery limit (V)',
+      '21',
+      '12 V battery must be a number in steps of 0.1 from 6 to 20 V.',
+    ],
+  ])('refuses a bad %s limit %j', async (field, box, value, text) => {
+    const user = open([]);
+    let posted = false;
+    server.use(
+      http.post('*/api/v1/notification-rules', () => {
+        posted = true;
+        return HttpResponse.json(rule(), { status: 201 });
+      }),
+    );
+    render(<App />);
+    const form = await newRule(user);
+    await user.type(within(form).getByLabelText('Name'), 'Low');
+    await user.selectOptions(within(form).getByLabelText(field), 'below');
+    if (value) await user.type(within(form).getByLabelText(box), value);
+    await user.click(within(form).getByRole('button', { name: 'Save rule' }));
+    expect(await within(form).findByRole('alert')).toHaveTextContent(text);
+    expect(posted).toBe(false);
+  });
+
+  it('shows the number conditions in words and fills them when editing', async () => {
+    const user = open([
+      rule({
+        message: 'rule_name',
+        conditions: [
+          { field: 'battery_percent', op: 'below', value: 20 },
+          { field: 'battery_12v', op: 'above', value: 12.5 },
+        ],
+      }),
+    ]);
+    render(<App />);
+    const list = await screen.findByRole('list', { name: 'Rules' });
+    expect(list).toHaveTextContent('Battery: below 20 % and 12 V battery: above 12.5 V');
+    await user.click(screen.getByRole('button', { name: 'Edit Parked and off' }));
+    const form = await screen.findByRole('form', { name: 'Edit rule' });
+    expect(within(form).getByLabelText('Battery')).toHaveValue('below');
+    expect(within(form).getByLabelText('Battery limit (%)')).toHaveValue('20');
+    expect(within(form).getByLabelText('12 V battery limit (V)')).toHaveValue('12.5');
+    expect(within(form).getByLabelText('Message')).toHaveValue('rule_name');
+    expect(within(form).getByLabelText('Message')).toHaveAccessibleDescription(/phone maker/);
   });
 
   it('shows a saved location with its radius when editing', async () => {

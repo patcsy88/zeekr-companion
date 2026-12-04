@@ -18,16 +18,20 @@ from app.errors import Conflict, NotFound
 from app.models import NotificationRule
 from app.repositories.notification_rules import NotificationRuleRepository
 from app.schemas import (
+    BATTERY_12V_RANGE,
+    BATTERY_PERCENT_RANGE,
     RULE_COOLDOWN_DEFAULT,
     RULE_COOLDOWN_MAX,
     RULE_MAX,
     RULE_MAX_CONDITIONS,
     RULE_RADIUS_MAX_KM,
+    TYRE_KPA_RANGE,
     NotificationRuleIn,
     NotificationRuleOptionsOut,
     NotificationRuleOut,
     RuleFieldOut,
     RuleLimitsOut,
+    RuleNumberOut,
     RuleOptionOut,
 )
 from app.services.push import push_enabled
@@ -48,9 +52,16 @@ GEAR_LABELS: dict[str, str] = {
     "2": "Neutral (N)",
     "3": "Drive (D)",
 }
+# Confirmed on the owner's car, 2026-11-15 (docs/architecture/vehicle-status-codes.md).
+CENTRAL_LOCKING_LABELS: dict[str, str] = {"1": "Locked", "0": "Unlocked"}
 LOCATION_LABELS: dict[str, str] = {
     "outside": "Outside the geofence",
     "inside": "Inside the geofence",
+}
+OP_LABELS: dict[str, str] = {"below": "Below", "above": "Above"}
+MESSAGE_LABELS: dict[str, str] = {
+    "central_locking": "Central locking text",
+    "rule_name": "The rule's name",
 }
 MATCH_LABELS: dict[str, str] = {"all": "All conditions (AND)", "any": "Any condition (OR)"}
 
@@ -59,8 +70,8 @@ LOCK_TEXT_UNLOCKED = "Central locking: Unlocked."
 LOCK_TEXT_NONE = "Central locking: no reading."
 
 
-def _options(labels: dict[str, str]) -> list[RuleOptionOut]:
-    return [RuleOptionOut(code=c, label=label, verified=False) for c, label in labels.items()]
+def _options(labels: dict[str, str], verified: bool = False) -> list[RuleOptionOut]:
+    return [RuleOptionOut(code=c, label=label, verified=verified) for c, label in labels.items()]
 
 
 def central_lock_text(locked: bool | None) -> str:
@@ -80,8 +91,31 @@ class RuleReading:
     vehicle_status: str | None = field(default=None, repr=False)
     engine_status: str | None = field(default=None, repr=False)
     gear: str | None = field(default=None, repr=False)
+    central_locking: str | None = field(default=None, repr=False)
+    battery_percent: float | None = field(default=None, repr=False)
+    tyres_kpa: tuple[int, ...] | None = field(default=None, repr=False)
+    battery_12v: float | None = field(default=None, repr=False)
     nearest_km: float | None = field(default=None, repr=False)
     home_set: bool = field(default=True, repr=False)
+
+
+NUMBER_FIELDS = ("battery_percent", "tyre_pressure", "battery_12v")
+
+
+def _number_condition(cond: dict[str, Any], reading: RuleReading) -> bool | None:
+    """Below or above a number. Tyres match when any tyre passes; all four must be read."""
+    kind = cond["field"]
+    limit = float(cond["value"])
+    if kind == "tyre_pressure":
+        values: Sequence[float] | None = reading.tyres_kpa
+    else:
+        one = reading.battery_percent if kind == "battery_percent" else reading.battery_12v
+        values = None if one is None else (one,)
+    if not values:
+        return None
+    if cond["op"] == "below":
+        return any(v < limit for v in values)
+    return any(v > limit for v in values)
 
 
 def _condition(cond: dict[str, Any], reading: RuleReading) -> bool | None:
@@ -94,10 +128,13 @@ def _condition(cond: dict[str, Any], reading: RuleReading) -> bool | None:
             return None
         outside = reading.nearest_km > float(cond["radius_km"])
         return outside if cond["where"] == "outside" else not outside
+    if kind in NUMBER_FIELDS:
+        return _number_condition(cond, reading)
     value = {
         "vehicle_status": reading.vehicle_status,
         "engine_status": reading.engine_status,
         "gear": reading.gear,
+        "central_locking": reading.central_locking,
     }.get(kind)
     if value is None:
         return None
@@ -175,6 +212,7 @@ class NotificationRuleService:
                 "name": row.name,
                 "enabled": row.enabled,
                 "match": row.match,
+                "message": row.message,
                 "conditions": row.conditions,
                 "cooldown_minutes": row.cooldown_minutes,
                 "last_matched": row.last_matched,
@@ -189,6 +227,7 @@ class NotificationRuleService:
             "name": body.name,
             "enabled": body.enabled,
             "match": body.match,
+            "message": body.message,
             "conditions": [c.model_dump(mode="json") for c in body.conditions],
             "cooldown_minutes": body.cooldown_minutes,
         }
@@ -227,9 +266,45 @@ class NotificationRuleService:
                 ),
                 RuleFieldOut(field="gear", name="Gear", options=_options(GEAR_LABELS)),
                 RuleFieldOut(
+                    field="central_locking",
+                    name="Central locking",
+                    options=_options(CENTRAL_LOCKING_LABELS, verified=True),
+                ),
+                RuleFieldOut(
                     field="location", name="Car location", options=_options(LOCATION_LABELS)
                 ),
             ],
+            numbers=[
+                RuleNumberOut(
+                    field="battery_percent",
+                    name="Battery",
+                    unit="%",
+                    min=BATTERY_PERCENT_RANGE[0],
+                    max=BATTERY_PERCENT_RANGE[1],
+                    step=1,
+                    verified=False,
+                ),
+                RuleNumberOut(
+                    field="tyre_pressure",
+                    name="Tyre pressure (any tyre)",
+                    unit="kPa",
+                    min=TYRE_KPA_RANGE[0],
+                    max=TYRE_KPA_RANGE[1],
+                    step=1,
+                    verified=False,
+                ),
+                RuleNumberOut(
+                    field="battery_12v",
+                    name="12 V battery",
+                    unit="V",
+                    min=BATTERY_12V_RANGE[0],
+                    max=BATTERY_12V_RANGE[1],
+                    step=0.1,
+                    verified=False,
+                ),
+            ],
+            ops=_options(OP_LABELS, verified=True),
+            messages=_options(MESSAGE_LABELS, verified=True),
             match=_options(MATCH_LABELS),
             limits=RuleLimitsOut(
                 max_rules=RULE_MAX,

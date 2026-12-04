@@ -100,3 +100,25 @@ Written in `docs/architecture/api-contracts.md`, section "Notification rules".
 - Messages other than the Central locking label.
 - Reading or sending door, trunk or window lock fields.
 - Sending a command to the car.
+
+## Amendment (APPROVED by the owner, 2026-12-04; built, not released): more conditions and a message choice
+
+The owner asked for more selectable conditions: central locking first, then battery, tyre pressure and the 12 V battery. The owner approved the design, the data model and the API contract in chat on 2026-12-04, and chose each message answer below.
+
+1. **Central locking condition.** `{"field": "central_locking", "codes": ["1"]}`, codes `"1"` (Locked) and `"0"` (Unlocked). Both are `confirmed` on the owner's car (2026-11-15), so the screen shows no `unverified` mark. No reading is unknown, so nothing is sent. The push text for the default message is unchanged.
+2. **Number conditions.** `{"field": "battery_percent" | "tyre_pressure" | "battery_12v", "op": "below" | "above", "value": n}`. The comparison is strict, so "below 20" does not match 20.
+
+   | Field             | Reads                                         | Value                   | Match                            |
+   | ----------------- | --------------------------------------------- | ----------------------- | -------------------------------- |
+   | `battery_percent` | `electricVehicleStatus.chargeLevel`           | whole number, 0 to 100  | the reading is below or above it |
+   | `tyre_pressure`   | the four tyre pressures, in kPa               | whole number, 50 to 500 | any tyre is below or above it    |
+   | `battery_12v`     | `maintenanceStatus.mainBatteryStatus.voltage` | steps of 0.1, 6 to 20 V | the reading is below or above it |
+
+   A missing reading is unknown. The tyre condition is unknown unless all four tyres are read. All three stay `unverified`. The ranges are the ones the mapper already keeps (`app/live_limits.py`). Same rules as before: 1 to 4 conditions, each field once, AND or OR, up to 5 rules.
+
+3. **Message choice.** A rule has a `message`: `central_locking` (the default, the fixed Central locking text) or `rule_name` (the rule's own name). Existing rules get `central_locking`, so their pushes do not change. This replaces the "Central locking label only" line in decision 9 and the matching "Not in scope" line.
+4. **Privacy.** Under `rule_name` the name the owner typed goes to the saved phones through the phone maker's push service. It must not hold a place or a plate. The screen says so beside the choice. The name is never sent under `central_locking`.
+5. **Data.** Migration `0022` adds `notification_rules.message` (text, not null, default `central_locking`, check constraint on the two values). The conditions are JSON, so they need no column. Only the owner's choices are stored: a limit such as `below 20`, never a reading. Take a fresh encrypted export before deploying.
+6. **Memory only, unchanged.** Battery, tyre pressure, 12 V and the lock state are read from the same read, used for the check and dropped. No new Zeekr call, setting or dependency.
+7. **Repeat pushes near a limit (owner: leave it).** A reading that hovers around a limit re-sends after each dip, held back only by the cooldown (default 10 minutes). No extra logic was added.
+8. **Limits.** None of this is tried on a real car or phone. Readings are at least 5 minutes apart. The new number labels are `unverified`.

@@ -1182,7 +1182,13 @@ RULE_RADIUS_MAX_KM = 100.0
 VehicleStatusCode = Literal["0", "1", "2", "3", "4", "13"]
 EngineStatusCode = Literal["engine-off", "engine-running", "ready", "charging"]
 GearCode = Literal["0", "1", "2", "3"]
+CentralLockingCode = Literal["1", "0"]
 RuleMatch = Literal["all", "any"]
+RuleMessage = Literal["central_locking", "rule_name"]
+RuleOp = Literal["below", "above"]
+BATTERY_PERCENT_RANGE = (0, 100)
+TYRE_KPA_RANGE = (50, 500)
+BATTERY_12V_RANGE = (6.0, 20.0)
 RuleResult = Literal[
     "matched, sent",
     "matched, held by cooldown",
@@ -1220,6 +1226,49 @@ class GearCondition(_Input):
     codes: Annotated[list[GearCode], Field(min_length=1, max_length=4), AfterValidator(_distinct)]
 
 
+class CentralLockingCondition(_Input):
+    field: Literal["central_locking"]
+    codes: Annotated[
+        list[CentralLockingCode], Field(min_length=1, max_length=2), AfterValidator(_distinct)
+    ]
+
+
+def _tenths(value: float) -> float:
+    if abs(value * 10 - round(value * 10)) > 1e-9:
+        raise ValueError("steps of 0.1")
+    return value
+
+
+class BatteryPercentCondition(_Input):
+    field: Literal["battery_percent"]
+    op: RuleOp
+    value: Annotated[
+        int,
+        Field(strict=True, ge=BATTERY_PERCENT_RANGE[0], le=BATTERY_PERCENT_RANGE[1]),
+    ]
+
+
+class TyrePressureCondition(_Input):
+    field: Literal["tyre_pressure"]
+    op: RuleOp
+    value: Annotated[int, Field(strict=True, ge=TYRE_KPA_RANGE[0], le=TYRE_KPA_RANGE[1])]
+
+
+class Battery12vCondition(_Input):
+    field: Literal["battery_12v"]
+    op: RuleOp
+    value: Annotated[
+        float,
+        Field(
+            strict=True,
+            ge=BATTERY_12V_RANGE[0],
+            le=BATTERY_12V_RANGE[1],
+            allow_inf_nan=False,
+        ),
+        AfterValidator(_tenths),
+    ]
+
+
 class LocationCondition(_Input):
     field: Literal["location"]
     where: Literal["outside", "inside"]
@@ -1229,7 +1278,14 @@ class LocationCondition(_Input):
 
 
 RuleCondition = Annotated[
-    VehicleStatusCondition | EngineStatusCondition | GearCondition | LocationCondition,
+    VehicleStatusCondition
+    | EngineStatusCondition
+    | GearCondition
+    | CentralLockingCondition
+    | BatteryPercentCondition
+    | TyrePressureCondition
+    | Battery12vCondition
+    | LocationCondition,
     Field(discriminator="field"),
 ]
 
@@ -1238,6 +1294,7 @@ class NotificationRuleIn(_Input):
     name: Annotated[str, Field(strict=True, min_length=1, max_length=60)]
     enabled: Annotated[bool, Field(strict=True)] = True
     match: RuleMatch = "all"
+    message: RuleMessage = "central_locking"
     conditions: Annotated[list[RuleCondition], Field(min_length=1, max_length=RULE_MAX_CONDITIONS)]
     cooldown_minutes: Annotated[int, Field(strict=True, ge=0, le=RULE_COOLDOWN_MAX)] = (
         RULE_COOLDOWN_DEFAULT
@@ -1257,6 +1314,7 @@ class NotificationRuleOut(BaseModel):
     name: str
     enabled: bool
     match: RuleMatch
+    message: RuleMessage
     conditions: list[RuleCondition]
     cooldown_minutes: int
     last_matched: bool | None
@@ -1276,6 +1334,16 @@ class RuleFieldOut(BaseModel):
     options: list[RuleOptionOut]
 
 
+class RuleNumberOut(BaseModel):
+    field: str
+    name: str
+    unit: str
+    min: float
+    max: float
+    step: float
+    verified: bool
+
+
 class RuleLimitsOut(BaseModel):
     max_rules: int
     max_conditions: int
@@ -1287,6 +1355,9 @@ class RuleLimitsOut(BaseModel):
 
 class NotificationRuleOptionsOut(BaseModel):
     fields: list[RuleFieldOut]
+    numbers: list[RuleNumberOut]
+    ops: list[RuleOptionOut]
+    messages: list[RuleOptionOut]
     match: list[RuleOptionOut]
     limits: RuleLimitsOut
     push_ready: bool

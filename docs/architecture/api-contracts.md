@@ -1152,7 +1152,7 @@ Four endpoints, all behind the bearer token, all `Cache-Control: no-store`. A ba
 - **Real sender (build step 2).** With all three host values set, the API sends through `pywebpush` 2.5.0 with a 5-second timeout per phone; with any missing, the default sender fails every send. The payload is `{ "body": fixed text, "url": "/sentry" }`; no position is ever included.
 - **Alert hook.** When the geofence check opens a new alert (once per alert, never for an open one), after the automatic-send step it sends one fixed text to every phone: "Car is away from home and Sentry is off." (toggle off or skipped), "Car is away from home. Sentry was turned on automatically." (sent or already on), or "Car is away from home. Sentry could not be turned on." (anything else). Any failure logs one line and never stops the check or the automatic send.
 
-## Notification rules (APPROVED by the owner, 2026-11-21; ADR-015; built, not released)
+## Notification rules (APPROVED by the owner, 2026-11-21; ADR-015; built, not released; amended 2026-12-04, see the end of this section)
 
 All paths are under `/api/v1` and need the owner login. Rules never send a command to the car.
 
@@ -1205,3 +1205,21 @@ Editing `match` or `conditions` resets `last_matched` and the stored `last_resul
 ### Not stored or returned
 
 Vehicle status, engine status, gear, central locking, position and distance are never stored, logged or returned. The push text is fixed (ADR-015).
+
+### Amendment: more conditions and a message choice (APPROVED by the owner, 2026-12-04; ADR-015; built, not released)
+
+All changes are additive. Existing rules and requests keep working.
+
+| Change | Detail |
+| --- | --- |
+| Rule field `message` | `"central_locking"` (default) or `"rule_name"`. Sent in the body, returned in the rule. Changing only `message` keeps `last_matched` and `last_result`. A value outside the two is a `400`. |
+| Condition `central_locking` | `{"field": "central_locking", "codes": ["1"]}`. Codes `"1"` (Locked) and `"0"` (Unlocked), 1 to 2 distinct values. |
+| Condition `battery_percent` | `{"field": "battery_percent", "op": "below", "value": 20}`. `value` is a whole number from 0 to 100. |
+| Condition `tyre_pressure` | `{"field": "tyre_pressure", "op": "below", "value": 200}`. `value` is a whole number of kPa from 50 to 500. Matches when any tyre passes. |
+| Condition `battery_12v` | `{"field": "battery_12v", "op": "below", "value": 12.0}`. `value` is from 6 to 20 in steps of 0.1. |
+| `op` | `below` or `above`, strict. A missing `op`, a text value, a fraction on a whole-number field or a value out of range is a `400`. |
+| Options: `numbers` | One entry per number field: `field`, `name`, `unit`, `min`, `max`, `step`, `verified` (`false`). |
+| Options: `ops` and `messages` | `{code, label, verified}` lists for the two operators and the two messages. |
+| Options: `fields` | Gains `central_locking` with `Locked` and `Unlocked`, both `verified: true`. |
+
+Push text: `central_locking` sends "Central locking: Locked.", "Central locking: Unlocked." or "Central locking: no reading." `rule_name` sends the rule's name. A missing reading is unknown, so nothing is sent. No reading is stored, logged or returned.

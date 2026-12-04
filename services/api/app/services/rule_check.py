@@ -20,7 +20,7 @@ from typing import Any
 
 from fastapi import FastAPI
 
-from app.adapters.zeekr_live import GeofenceInput
+from app.adapters.zeekr_live import GeofenceInput, Snapshot
 from app.repositories.geofence_settings import GeofenceSettingsRepository
 from app.repositories.live_readings import LiveReadingRepository
 from app.repositories.notification_rules import NotificationRuleRepository
@@ -42,6 +42,12 @@ log = logging.getLogger("app.rules")
 
 FIRST_CHECK_S = 75.0
 VEHICLE_URL = "/vehicle"
+
+
+def _tyres(snap: Snapshot | None) -> tuple[int, ...] | None:
+    """The four pressures in kPa, only when the provider has all four."""
+    t = None if snap is None else snap.tyres_kpa
+    return None if t is None else (t.driver, t.passenger, t.driver_rear, t.passenger_rear)
 
 
 class RuleCheck:
@@ -76,6 +82,8 @@ class RuleCheck:
         self,
         gi: GeofenceInput | None,
         engine: str | None,
+        lock: str | None,
+        snap: Snapshot | None,
         needs_place: bool,
         now: dt.datetime,
     ) -> RuleReading:
@@ -102,6 +110,10 @@ class RuleCheck:
             vehicle_status=gi.usage_mode,
             engine_status=engine,
             gear=gi.gear,
+            central_locking=lock,
+            battery_percent=None if snap is None else snap.battery_percent,
+            tyres_kpa=_tyres(snap),
+            battery_12v=None if snap is None else snap.battery_12v_volts,
             nearest_km=nearest,
             home_set=home is not None or not needs_place,
         )
@@ -126,7 +138,12 @@ class RuleCheck:
             ).card(moment)
         needs_place = any(c["field"] == "location" for r in rules for c in r.conditions)
         reading = self._reading(
-            provider.geofence_input, provider.engine_status, needs_place, moment
+            provider.geofence_input,
+            provider.engine_status,
+            {"locked": "1", "unlocked": "0"}.get(card.central_locking or ""),
+            provider.snapshot,
+            needs_place,
+            moment,
         )
         locked = {"locked": True, "unlocked": False}.get(card.central_locking or "")
         text = central_lock_text(locked)
@@ -164,7 +181,7 @@ class RuleCheck:
                 with state.session_factory() as session:
                     out = PushService(
                         PushSubscriptionRepository(session), state.settings, state.push_sender
-                    ).send_all(text, now, VEHICLE_URL)
+                    ).send_all(rule.name if rule.message == "rule_name" else text, now, VEHICLE_URL)
                 if out.sent > 0:
                     went, phrase, sent_at = True, "matched, sent", now
                 else:

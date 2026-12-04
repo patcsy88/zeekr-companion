@@ -23,7 +23,9 @@ interface Form {
   match: 'all' | 'any';
   cooldown: string;
   enabled: boolean;
+  message: 'central_locking' | 'rule_name';
   codes: Record<string, string[]>;
+  numbers: Record<string, { op: '' | 'below' | 'above'; value: string }>;
   where: '' | 'outside' | 'inside';
   radius: string;
 }
@@ -38,7 +40,9 @@ function blank(options: NotificationRuleOptions): Form {
     match: 'all',
     cooldown: String(options.limits.cooldown_minutes_default),
     enabled: true,
+    message: 'central_locking',
     codes: {},
+    numbers: {},
     where: '',
     radius: '5',
   };
@@ -46,12 +50,15 @@ function blank(options: NotificationRuleOptions): Form {
 
 function toForm(rule: NotificationRule): Form {
   const codes: Record<string, string[]> = {};
+  const numbers: Form['numbers'] = {};
   let where: Form['where'] = '';
   let radius = '5';
   for (const c of rule.conditions) {
     if (c.field === 'location') {
       where = c.where;
       radius = String(c.radius_km);
+    } else if ('op' in c) {
+      numbers[c.field] = { op: c.op, value: String(c.value) };
     } else {
       codes[c.field] = [...c.codes];
     }
@@ -61,7 +68,9 @@ function toForm(rule: NotificationRule): Form {
     match: rule.match,
     cooldown: String(rule.cooldown_minutes),
     enabled: rule.enabled,
+    message: rule.message,
     codes,
+    numbers,
     where,
     radius,
   };
@@ -86,6 +95,25 @@ function toInput(
       problem: `The cooldown must be a whole number from ${limits.cooldown_minutes_min} to ${limits.cooldown_minutes_max} minutes.`,
     };
   const conditions: RuleCondition[] = [];
+  const numberConditions: RuleCondition[] = [];
+  for (const n of options.numbers) {
+    const entry = f.numbers[n.field];
+    if (!entry || entry.op === '') continue;
+    const value = Number(entry.value);
+    const whole = n.step >= 1;
+    const tenths = Math.abs(value * 10 - Math.round(value * 10)) < 1e-9;
+    if (
+      entry.value.trim() === '' ||
+      !Number.isFinite(value) ||
+      value < n.min ||
+      value > n.max ||
+      (whole ? !Number.isInteger(value) : !tenths)
+    )
+      return {
+        problem: `${n.name} must be ${whole ? 'a whole number' : 'a number in steps of 0.1'} from ${n.min} to ${n.max} ${n.unit}.`,
+      };
+    numberConditions.push({ field: n.field, op: entry.op, value } as RuleCondition);
+  }
   for (const field of options.fields) {
     if (field.field === 'location') {
       if (f.where === '') continue;
@@ -99,11 +127,19 @@ function toInput(
       conditions.push({ field: field.field, codes: ticked } as RuleCondition);
     }
   }
+  conditions.push(...numberConditions);
   if (conditions.length < 1) return { problem: 'Choose at least one condition.' };
   if (conditions.length > limits.max_conditions)
     return { problem: `A rule can have at most ${limits.max_conditions} conditions.` };
   return {
-    input: { name, match: f.match, cooldown_minutes: cooldown, enabled: f.enabled, conditions },
+    input: {
+      name,
+      match: f.match,
+      message: f.message,
+      cooldown_minutes: cooldown,
+      enabled: f.enabled,
+      conditions,
+    },
   };
 }
 
@@ -117,6 +153,10 @@ function summary(rule: NotificationRule, options: NotificationRuleOptions): stri
     const name = field?.name ?? c.field;
     if (c.field === 'location')
       return `${name}: ${labelOf(field?.options ?? [], c.where)}, ${c.radius_km} km`;
+    if ('op' in c) {
+      const number = options.numbers.find((x) => x.field === c.field);
+      return `${number?.name ?? c.field}: ${c.op} ${c.value} ${number?.unit ?? ''}`.trim();
+    }
     return `${name}: ${c.codes.map((code) => labelOf(field?.options ?? [], code)).join(', ')}`;
   });
   return parts.join(rule.match === 'all' ? ' and ' : ' or ');
@@ -246,6 +286,45 @@ function RuleForm({
               }}
             />
           ))}
+        {options.numbers.map((n) => {
+          const entry = f.numbers[n.field] ?? { op: '', value: '' };
+          return (
+            <div key={n.field} className="flex flex-col gap-2 rounded-lg border border-input p-3">
+              <SelectField
+                id={`rule-num-${n.field}`}
+                label={n.name}
+                value={entry.op}
+                onChange={(e) => {
+                  const op =
+                    e.target.value === 'below' || e.target.value === 'above' ? e.target.value : '';
+                  setF({ ...f, numbers: { ...f.numbers, [n.field]: { ...entry, op } } });
+                }}
+              >
+                <option value="">Not used</option>
+                {options.ops.map((o) => (
+                  <option key={o.code} value={o.code}>
+                    {o.label}
+                  </option>
+                ))}
+              </SelectField>
+              {entry.op !== '' ? (
+                <TextField
+                  id={`rule-num-${n.field}-value`}
+                  label={`${n.name} limit (${n.unit})`}
+                  hint={`${n.min} to ${n.max}${n.verified ? '' : '. Not yet confirmed on this car'}.`}
+                  inputMode="decimal"
+                  value={entry.value}
+                  onChange={(e) => {
+                    setF({
+                      ...f,
+                      numbers: { ...f.numbers, [n.field]: { ...entry, value: e.target.value } },
+                    });
+                  }}
+                />
+              ) : null}
+            </div>
+          );
+        })}
         {location ? (
           <div className="flex flex-col gap-2 rounded-lg border border-input p-3">
             <SelectField
@@ -279,6 +358,21 @@ function RuleForm({
           </div>
         ) : null}
       </fieldset>
+      <SelectField
+        id="rule-message"
+        label="Message"
+        hint="What the notification says. The rule's name goes through the phone maker's push service, so keep places and plates out of it."
+        value={f.message}
+        onChange={(e) => {
+          setF({ ...f, message: e.target.value === 'rule_name' ? 'rule_name' : 'central_locking' });
+        }}
+      >
+        {options.messages.map((o) => (
+          <option key={o.code} value={o.code}>
+            {o.label}
+          </option>
+        ))}
+      </SelectField>
       <TextField
         id="rule-cooldown"
         label="Cooldown (minutes)"
@@ -320,7 +414,7 @@ function RuleForm({
   );
 }
 
-/** Rules on this page (ADR-015): when the car's states match, one push with the Central locking text. */
+/** Rules on this page (ADR-015): when the car's readings match, one push with the chosen message. */
 export function RulesCard() {
   const session = useSession();
   const { online } = useConnectivity();
@@ -438,7 +532,7 @@ export function RulesCard() {
         {rules.length === 0 ? (
           <EmptyState
             title="No rules yet."
-            hint="Add a rule to get a notification with the Central locking state."
+            hint="Add a rule to get a notification when the car matches it."
           />
         ) : (
           <ul className={LIST} aria-label="Rules">
@@ -505,9 +599,10 @@ export function RulesCard() {
         Rules
       </h2>
       <p className={HINT}>
-        When the car&apos;s states match a rule, one notification says whether central locking is
-        locked. It sends once when a rule first matches, then waits for the cooldown. It never
-        includes a place, and it never sends a command to the car.
+        When the car&apos;s readings match a rule, one notification goes out. It says whether
+        central locking is locked, or it shows the rule&apos;s name, as you choose. It sends once
+        when a rule first matches, then waits for the cooldown. It never includes a place, and it
+        never sends a command to the car.
       </p>
       {error ? (
         <p role="alert" className={ERROR}>

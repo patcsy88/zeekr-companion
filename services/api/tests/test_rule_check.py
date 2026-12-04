@@ -46,9 +46,19 @@ def car(
     *,
     engine: object = "engine-off",
     lock: object = "1",
+    battery: object = None,
+    tyre: object = None,
+    volts: object = None,
     **kw: Any,
 ) -> dict[str, Any]:
     r = reading(at, where, **kw)
+    avs = r["additionalVehicleStatus"]
+    if battery is not None:
+        avs["electricVehicleStatus"]["chargeLevel"] = battery
+    if tyre is not None:
+        avs["maintenanceStatus"]["tyreStatusDriverRear"] = tyre
+    if volts is not None:
+        avs["maintenanceStatus"]["mainBatteryStatus"]["voltage"] = volts
     if engine is not None:
         r["basicVehicleStatus"]["engineStatus"] = engine
     if lock is not None:
@@ -107,6 +117,82 @@ def test_it_sends_once_with_the_fixed_text_and_the_vehicle_tab(
     assert row["last_matched"] is True and row["last_result"] == "matched, sent"
     assert row["last_sent_at"] is not None
     assert s.run() == "1 rules, 0 sent" and len(s.sender.sent) == 1  # still matched: no repeat
+
+
+def test_a_lock_condition_sends_only_when_the_lock_matches(
+    client: TestClient, auth_headers: dict[str, str], tmp_path: Path
+) -> None:
+    s = Setup(client, auth_headers, tmp_path, {"lock": "0"}, {"lock": "1"}, {"lock": None})
+    s.rule(conditions=[{"field": "central_locking", "codes": ["1"]}])
+    assert s.run() == "1 rules, 0 sent" and s.state()[0]["last_result"] == "not matched"
+    assert s.run() == "1 rules, 1 sent"
+    assert s.sender.sent == [("Central locking: Locked.", "/vehicle")]
+    assert s.run() == "1 rules, 0 sent"  # no lock reading: not evaluated, state kept
+    row = s.state()[0]
+    assert row["last_result"] == "no reading" and row["last_matched"] is True
+
+
+BAT = {"field": "battery_percent", "op": "below", "value": 20}
+TYRE = {"field": "tyre_pressure", "op": "below", "value": 200}
+V12 = {"field": "battery_12v", "op": "below", "value": 12.0}
+
+
+def test_a_low_battery_rule_sends_once_when_the_battery_drops(
+    client: TestClient, auth_headers: dict[str, str], tmp_path: Path
+) -> None:
+    s = Setup(client, auth_headers, tmp_path, {}, {"battery": "15"}, {"battery": "14"})
+    s.rule(conditions=[BAT])
+    assert s.run() == "1 rules, 0 sent" and s.state()[0]["last_result"] == "not matched"
+    assert s.run() == "1 rules, 1 sent"
+    assert s.run() == "1 rules, 0 sent"  # still low: no repeat
+    assert len(s.sender.sent) == 1
+
+
+def test_a_tyre_rule_matches_when_any_tyre_is_low(
+    client: TestClient, auth_headers: dict[str, str], tmp_path: Path
+) -> None:
+    s = Setup(client, auth_headers, tmp_path, {}, {"tyre": "190"})
+    s.rule(conditions=[TYRE])
+    assert s.run() == "1 rules, 0 sent"
+    assert s.run() == "1 rules, 1 sent"
+
+
+def test_a_12v_rule_matches_below_the_voltage(
+    client: TestClient, auth_headers: dict[str, str], tmp_path: Path
+) -> None:
+    s = Setup(client, auth_headers, tmp_path, {}, {"volts": 11.8})
+    s.rule(conditions=[V12])
+    assert s.run() == "1 rules, 0 sent"
+    assert s.run() == "1 rules, 1 sent"
+
+
+def test_a_missing_number_is_not_evaluated(
+    client: TestClient, auth_headers: dict[str, str], tmp_path: Path
+) -> None:
+    s = Setup(client, auth_headers, tmp_path, {"battery": ""})
+    s.rule(conditions=[BAT])
+    assert s.run() == "1 rules, 0 sent"
+    row = s.state()[0]
+    assert row["last_result"] == "no reading" and row["last_matched"] is None
+    assert s.sender.sent == []
+
+
+def test_the_rule_name_is_sent_when_chosen(
+    client: TestClient, auth_headers: dict[str, str], tmp_path: Path
+) -> None:
+    s = Setup(client, auth_headers, tmp_path, {"battery": "15"})
+    s.rule(name="Battery low", conditions=[BAT], message="rule_name")
+    assert s.run() == "1 rules, 1 sent"
+    assert s.sender.sent == [("Battery low", "/vehicle")]
+
+
+def test_the_default_message_stays_the_central_locking_text(
+    client: TestClient, auth_headers: dict[str, str], tmp_path: Path
+) -> None:
+    s = Setup(client, auth_headers, tmp_path, {"battery": "15", "lock": "0"})
+    s.rule(name="Battery low", conditions=[BAT])
+    assert s.run() == "1 rules, 1 sent"
+    assert s.sender.sent == [("Central locking: Unlocked.", "/vehicle")]
 
 
 def test_it_sends_again_after_the_rule_stops_matching(

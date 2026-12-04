@@ -678,6 +678,7 @@ class NotificationRule(Base):
     name: Mapped[str] = mapped_column(Text, nullable=False)
     enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
     match: Mapped[str] = mapped_column(Text, nullable=False, server_default="all")
+    message: Mapped[str] = mapped_column(Text, nullable=False, server_default="central_locking")
     conditions: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False)
     cooldown_minutes: Mapped[int] = mapped_column(Integer, nullable=False, server_default="10")
     last_matched: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
@@ -689,6 +690,7 @@ class NotificationRule(Base):
     __table_args__ = (
         CheckConstraint("char_length(name) BETWEEN 1 AND 60", name="name_valid"),
         CheckConstraint("match IN ('all', 'any')", name="match_valid"),
+        CheckConstraint("message IN ('central_locking', 'rule_name')", name="message_valid"),
         CheckConstraint(
             "jsonb_typeof(conditions) = 'array' AND jsonb_array_length(conditions) BETWEEN 1 AND 4",
             name="conditions_valid",

@@ -303,3 +303,10 @@ Two read-only review agents (security, QA) reported no High finding. Actioned, w
 - **What changed:** the pin in `services/api/pyproject.toml`. The 0.1.16 wheel was downloaded to a scratch folder and compared with 0.1.15: only `const.py` differs (the `device-name` and `user-agent` header values). `client.py` and the other modules are identical and the dependencies are unchanged. No app code changed.
 - **Accepted change:** the client now presents itself as a different phone and app build than before. ADR-009 already accepts that the client poses as the app.
 - **Limits:** Zeekr can block this fingerprint too, and the fix depends on the one maintainer. No data change, so no export is needed.
+
+## Amendment (APPROVED by the owner, 2026-12-04; built, not released): readings used as rule conditions
+
+- **Central locking, battery, tyre pressure and 12 V** may be compared in memory by notification rules (ADR-015 amendment of 2026-12-04). Each value is read from the same successful read, used for the check and dropped. It is never stored, logged, returned or sent to the model.
+- **Stored:** only the owner's choice, such as a lock code or `below 20`. Not a reading.
+- **Central locking in a push:** unchanged from the 2026-11-21 amendment: the fixed text only.
+- **Unchanged:** read-only calls, no command to the car, no door, trunk or window lock fields, and no new Zeekr call.

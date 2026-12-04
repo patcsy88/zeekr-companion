@@ -979,6 +979,46 @@ export interface components {
             /** Min */
             min: number;
         };
+        /** Battery12vCondition */
+        Battery12vCondition: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            field: "battery_12v";
+            /**
+             * Op
+             * @enum {string}
+             */
+            op: "below" | "above";
+            /** Value */
+            value: number;
+        };
+        /** BatteryPercentCondition */
+        BatteryPercentCondition: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            field: "battery_percent";
+            /**
+             * Op
+             * @enum {string}
+             */
+            op: "below" | "above";
+            /** Value */
+            value: number;
+        };
+        /** CentralLockingCondition */
+        CentralLockingCondition: {
+            /** Codes */
+            codes: ("1" | "0")[];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            field: "central_locking";
+        };
         /** CommandLogItem */
         CommandLogItem: {
             /**
@@ -1481,7 +1521,7 @@ export interface components {
         /** NotificationRuleIn */
         NotificationRuleIn: {
             /** Conditions */
-            conditions: (components["schemas"]["VehicleStatusCondition"] | components["schemas"]["EngineStatusCondition"] | components["schemas"]["GearCondition"] | components["schemas"]["LocationCondition"])[];
+            conditions: (components["schemas"]["VehicleStatusCondition"] | components["schemas"]["EngineStatusCondition"] | components["schemas"]["GearCondition"] | components["schemas"]["CentralLockingCondition"] | components["schemas"]["BatteryPercentCondition"] | components["schemas"]["TyrePressureCondition"] | components["schemas"]["Battery12vCondition"] | components["schemas"]["LocationCondition"])[];
             /**
              * Cooldown Minutes
              * @default 10
@@ -1498,6 +1538,12 @@ export interface components {
              * @enum {string}
              */
             match?: "all" | "any";
+            /**
+             * Message
+             * @default central_locking
+             * @enum {string}
+             */
+            message?: "central_locking" | "rule_name";
             /** Name */
             name: string;
         };
@@ -1508,13 +1554,19 @@ export interface components {
             limits: components["schemas"]["RuleLimitsOut"];
             /** Match */
             match: components["schemas"]["RuleOptionOut"][];
+            /** Messages */
+            messages: components["schemas"]["RuleOptionOut"][];
+            /** Numbers */
+            numbers: components["schemas"]["RuleNumberOut"][];
+            /** Ops */
+            ops: components["schemas"]["RuleOptionOut"][];
             /** Push Ready */
             push_ready: boolean;
         };
         /** NotificationRuleOut */
         NotificationRuleOut: {
             /** Conditions */
-            conditions: (components["schemas"]["VehicleStatusCondition"] | components["schemas"]["EngineStatusCondition"] | components["schemas"]["GearCondition"] | components["schemas"]["LocationCondition"])[];
+            conditions: (components["schemas"]["VehicleStatusCondition"] | components["schemas"]["EngineStatusCondition"] | components["schemas"]["GearCondition"] | components["schemas"]["CentralLockingCondition"] | components["schemas"]["BatteryPercentCondition"] | components["schemas"]["TyrePressureCondition"] | components["schemas"]["Battery12vCondition"] | components["schemas"]["LocationCondition"])[];
             /** Cooldown Minutes */
             cooldown_minutes: number;
             /** Enabled */
@@ -1538,6 +1590,11 @@ export interface components {
              * @enum {string}
              */
             match: "all" | "any";
+            /**
+             * Message
+             * @enum {string}
+             */
+            message: "central_locking" | "rule_name";
             /** Name */
             name: string;
         };
@@ -1753,6 +1810,23 @@ export interface components {
             max_rules: number;
             /** Radius Km Max */
             radius_km_max: number;
+        };
+        /** RuleNumberOut */
+        RuleNumberOut: {
+            /** Field */
+            field: string;
+            /** Max */
+            max: number;
+            /** Min */
+            min: number;
+            /** Name */
+            name: string;
+            /** Step */
+            step: number;
+            /** Unit */
+            unit: string;
+            /** Verified */
+            verified: boolean;
         };
         /** RuleOptionOut */
         RuleOptionOut: {
@@ -2102,6 +2176,21 @@ export interface components {
             size?: string | null;
             /** Wheels */
             wheels?: ("driver_front" | "passenger_front" | "driver_rear" | "passenger_rear")[] | null;
+        };
+        /** TyrePressureCondition */
+        TyrePressureCondition: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            field: "tyre_pressure";
+            /**
+             * Op
+             * @enum {string}
+             */
+            op: "below" | "above";
+            /** Value */
+            value: number;
         };
         /** VehicleIn */
         VehicleIn: {
