@@ -186,6 +186,26 @@ def test_the_rule_name_is_sent_when_chosen(
     assert s.sender.sent == [("Battery low", "/vehicle")]
 
 
+def test_the_matched_readings_are_sent_when_chosen(
+    client: TestClient, auth_headers: dict[str, str], tmp_path: Path
+) -> None:
+    s = Setup(client, auth_headers, tmp_path, {"battery": "15", "tyre": "190"})
+    s.rule(conditions=[BAT, TYRE], match="any", message="matched_values")
+    assert s.run() == "1 rules, 1 sent"
+    assert s.sender.sent == [
+        ("Battery 15% (below 20%)\nTyre pressure 190 kPa Right rear (below 200 kPa)", "/vehicle")
+    ]
+
+
+def test_a_matched_readings_push_shows_only_the_part_that_matched(
+    client: TestClient, auth_headers: dict[str, str], tmp_path: Path
+) -> None:
+    s = Setup(client, auth_headers, tmp_path, {"battery": "15"})
+    s.rule(conditions=[BAT, TYRE], match="any", message="matched_values")
+    assert s.run() == "1 rules, 1 sent"
+    assert s.sender.sent == [("Battery 15% (below 20%)", "/vehicle")]
+
+
 def test_the_default_message_stays_the_central_locking_text(
     client: TestClient, auth_headers: dict[str, str], tmp_path: Path
 ) -> None:

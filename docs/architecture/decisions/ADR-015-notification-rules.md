@@ -122,3 +122,24 @@ The owner asked for more selectable conditions: central locking first, then batt
 6. **Memory only, unchanged.** Battery, tyre pressure, 12 V and the lock state are read from the same read, used for the check and dropped. No new Zeekr call, setting or dependency.
 7. **Repeat pushes near a limit (owner: leave it).** A reading that hovers around a limit re-sends after each dip, held back only by the cooldown (default 10 minutes). No extra logic was added.
 8. **Limits.** None of this is tried on a real car or phone. Readings are at least 5 minutes apart. The new number labels are `unverified`.
+
+## Amendment 2 (APPROVED by the owner, 2026-12-04; built, not released): the matched readings as the text
+
+The owner asked for a push that says what matched, for example "Tyre pressure 190 kPa Left rear (below 200 kPa)". The owner approved the draft, the data model, the API change and the privacy change in chat on 2026-12-04, and approved the readings showing on the lock screen.
+
+1. **Message value.** `message` gains a third value, `matched_values` (label "The matched readings"). The default stays `central_locking`.
+2. **Text.** One line for each matched condition, in the rule's order, only for central locking, battery, tyre pressure and 12 V. An OR rule shows only the lines that matched.
+
+   | Condition         | Line                                                                                                     |
+   | ----------------- | -------------------------------------------------------------------------------------------------------- |
+   | `battery_percent` | `Battery 18% (below 20%)`, the reading to a whole number                                                 |
+   | `tyre_pressure`   | `Tyre pressure 190 kPa Right rear (below 200 kPa)`: the lowest tyre for "below", the highest for "above" |
+   | `battery_12v`     | `12 V battery 11.8 V (below 12.0 V)`, to one decimal                                                     |
+   | `central_locking` | `Central locking: Locked` or `Central locking: Unlocked`                                                 |
+
+3. **Tyre names.** `Right front`, `Left front`, `Right rear`, `Left rear`. The car is right-hand drive, so the card's Driver side is the right. The owner chose this mapping. The tyre names are `unverified`.
+4. **Never in the text:** location, distance, vehicle status, engine status and gear. Those labels are unverified and a place must never be sent.
+5. **Refused.** A rule with this message needs at least one central locking, battery, tyre pressure or 12 V condition. Otherwise the API answers `400`, and the screen says so before it sends.
+6. **Privacy.** For the first time car readings leave the host. They go to the saved phones through the phone maker's push service and can show on the lock screen. They are built in memory for the send, then dropped. They are never stored, logged or returned. The screen warns beside the choice.
+7. **Data.** Migration `0023` widens the `message` check to three values. Only the choice is stored. Downgrade sets those rules back to `central_locking`. Take a fresh encrypted export before deploying.
+8. **Limits.** Not tried on a real car or phone. Readings are at least 5 minutes apart and can be older when the phone shows the push.

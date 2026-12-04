@@ -144,11 +144,11 @@ If Turn on alerts shows "The string contains invalid characters", the `VAPID_PUB
 
 ### Optional: notification rules (ADR-015)
 
-Rules send one notification when the car's readings match, for example parked with the engine off and away from home, or the battery below 20%. A rule's message is either the fixed Central locking text or the rule's own name (the name goes to the saved phones through the phone maker's push service, so keep places and plates out of it). It never holds a place, and rules never send a command to the car. Up to 5 rules, set up under Setup, Notifications, Rules.
+Rules send one notification when the car's readings match, for example parked with the engine off and away from home, or the battery below 20%. A rule's message is either the fixed Central locking text the rule's own name, or the matched readings such as `Battery 18% (below 20%)` (both go to the saved phones through the phone maker's push service and can show on the lock screen, so keep places and plates out of the rule name). It never holds a place, and rules never send a command to the car. Up to 5 rules, set up under Setup, Notifications, Rules.
 
 - **Needs alerts first.** Rules use the phones saved in the alerts section above. Without them the screen says nothing will be sent.
 - **Needs live readings on.** The check runs on the same interval as live readings (5 minutes by default) and makes no extra call to the car's service. Location rules use the home and office points from the Geofence tab.
-- **Migration.** The update that adds rules runs database migrations (`0021`, then `0022` for the message choice), so take a fresh encrypted export first (section 7). `infra/update.sh` detects a migration and asks again before it goes on.
+- **Migration.** The update that adds rules runs database migrations (`0021`, then `0022` and `0023` for the message choice), so take a fresh encrypted export first (section 7). `infra/update.sh` detects a migration and asks again before it goes on.
 - **Labels are unverified.** The status, engine and gear names come from a public integration and are not yet confirmed on this car (`docs/architecture/vehicle-status-codes.md`). The screen marks them "unverified".
 - **Verified:** the automated tests only. **Not verified:** a rule push on a real car and phone, how late it arrives, the engine status spelling on the car, and the screen on a real iPhone.
 

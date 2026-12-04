@@ -62,6 +62,7 @@ OP_LABELS: dict[str, str] = {"below": "Below", "above": "Above"}
 MESSAGE_LABELS: dict[str, str] = {
     "central_locking": "Central locking text",
     "rule_name": "The rule's name",
+    "matched_values": "The matched readings",
 }
 MATCH_LABELS: dict[str, str] = {"all": "All conditions (AND)", "any": "Any condition (OR)"}
 
@@ -139,6 +140,45 @@ def _condition(cond: dict[str, Any], reading: RuleReading) -> bool | None:
     if value is None:
         return None
     return value in cond["codes"]
+
+
+# The car is right-hand drive: the card's Driver side is the right. Order of
+# RuleReading.tyres_kpa: driver front, passenger front, driver rear, passenger rear.
+TYRE_NAMES = ("Right front", "Left front", "Right rear", "Left rear")
+NO_VALUES_TEXT = "Rule matched."
+
+
+def _line(cond: dict[str, Any], reading: RuleReading) -> str | None:
+    kind = cond["field"]
+    if kind == "central_locking":
+        word = CENTRAL_LOCKING_LABELS.get(reading.central_locking or "")
+        return None if word is None else f"Central locking: {word}"
+    word = "below" if cond.get("op") == "below" else "above"
+    if kind == "battery_percent" and reading.battery_percent is not None:
+        return f"Battery {reading.battery_percent:.0f}% ({word} {int(cond['value'])}%)"
+    if kind == "battery_12v" and reading.battery_12v is not None:
+        return f"12 V battery {reading.battery_12v:.1f} V ({word} {float(cond['value']):.1f} V)"
+    if kind == "tyre_pressure" and reading.tyres_kpa:
+        kpa = reading.tyres_kpa
+        pick = min if word == "below" else max
+        index = pick(range(len(kpa)), key=lambda i: kpa[i])
+        return (
+            f"Tyre pressure {kpa[index]} kPa {TYRE_NAMES[index]} ({word} {int(cond['value'])} kPa)"
+        )
+    return None
+
+
+def matched_values_text(conditions: Sequence[dict[str, Any]], reading: RuleReading) -> str:
+    """Push text for the matched readings: one line per matched battery, tyre, 12 V or central
+    locking condition, in the rule's order. Never a place, distance, status, engine or gear."""
+    lines = [
+        line
+        for c in conditions
+        if _condition(c, reading) is True
+        for line in [_line(c, reading)]
+        if line is not None
+    ]
+    return "\n".join(lines) if lines else NO_VALUES_TEXT
 
 
 def evaluate_rule(

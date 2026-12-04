@@ -77,6 +77,7 @@ function options(over: Partial<NotificationRuleOptions> = {}): NotificationRuleO
     messages: [
       { code: 'central_locking', label: 'Central locking text', verified: true },
       { code: 'rule_name', label: "The rule's name", verified: true },
+      { code: 'matched_values', label: 'The matched readings', verified: true },
     ],
     match: [
       { code: 'all', label: 'All conditions (AND)', verified: false },
@@ -505,6 +506,34 @@ describe('rules: add and edit', () => {
     await user.click(within(form).getByRole('button', { name: 'Save rule' }));
     expect(await within(form).findByRole('alert')).toHaveTextContent(text);
     expect(posted).toBe(false);
+  });
+
+  it('sends the matched readings choice, and refuses it without a reading condition', async () => {
+    const user = open([]);
+    const bodies: { message?: unknown }[] = [];
+    server.use(
+      http.post('*/api/v1/notification-rules', async ({ request }) => {
+        bodies.push((await request.json()) as { message?: unknown });
+        return HttpResponse.json(rule(), { status: 201 });
+      }),
+    );
+    render(<App />);
+    const form = await newRule(user);
+    await user.type(within(form).getByLabelText('Name'), 'Low');
+    await user.selectOptions(within(form).getByLabelText('Message'), 'matched_values');
+    expect(within(form).getByLabelText('Message')).toHaveAccessibleDescription(/lock screen/);
+    await user.click(within(form).getByRole('checkbox', { name: /Parked/ }));
+    await user.click(within(form).getByRole('button', { name: 'Save rule' }));
+    expect(await within(form).findByRole('alert')).toHaveTextContent(
+      'The matched readings need a central locking, battery, tyre or 12 V condition.',
+    );
+    expect(bodies).toHaveLength(0);
+    await user.selectOptions(within(form).getByLabelText('Battery'), 'below');
+    await user.type(within(form).getByLabelText('Battery limit (%)'), '20');
+    await user.click(within(form).getByRole('button', { name: 'Save rule' }));
+    await waitFor(() => {
+      expect(bodies[0]?.message).toBe('matched_values');
+    });
   });
 
   it('shows the number conditions in words and fills them when editing', async () => {

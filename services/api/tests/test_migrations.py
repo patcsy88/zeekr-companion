@@ -34,7 +34,7 @@ def test_ac2_migrations_apply_and_rerun_cleanly(fresh_database_url: str) -> None
         with engine.connect() as conn:
             assert conn.execute(text("SELECT count(*) FROM alembic_version")).scalar_one() == 1
             assert (
-                conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0022"
+                conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0023"
             )
     finally:
         engine.dispose()
@@ -993,6 +993,51 @@ def test_0022_rule_message_default_check_and_downgrade(fresh_database_url: str) 
             cols = {c["name"] for c in inspect(engine).get_columns("notification_rules")}
             assert "message" not in cols
             assert conn.execute(text("SELECT count(*) FROM notification_rules")).scalar_one() == 2
+        engine.dispose()
+    finally:
+        os.environ.pop("DATABASE_URL", None)
+    run_migrations(fresh_database_url)
+
+
+def test_0023_rule_message_accepts_matched_values_and_downgrade_resets_it(
+    fresh_database_url: str,
+) -> None:
+    import os
+
+    from alembic import command
+    from alembic.config import Config
+    from sqlalchemy.exc import IntegrityError
+
+    from tests.conftest import API_ROOT
+
+    chosen = text(
+        "INSERT INTO notification_rules (id, name, match, conditions, cooldown_minutes, "
+        "created_at, updated_at, message) VALUES (:id, 'Rule', 'all', "
+        'CAST(\'[{"field": "gear", "codes": ["0"]}]\' AS jsonb), 10, now(), now(), :m)'
+    )
+    run_migrations(fresh_database_url)
+    engine = create_engine(fresh_database_url)
+    with engine.begin() as conn:
+        for m in ("central_locking", "rule_name", "matched_values"):
+            conn.execute(chosen, {"id": uuid.uuid4(), "m": m})
+    for bad in ("", "values", "Matched_values"):
+        with pytest.raises(IntegrityError), engine.begin() as conn:
+            conn.execute(chosen, {"id": uuid.uuid4(), "m": bad})
+    engine.dispose()
+
+    cfg = Config(str(API_ROOT / "alembic.ini"))
+    cfg.set_main_option("script_location", str(API_ROOT / "alembic"))
+    os.environ["DATABASE_URL"] = fresh_database_url
+    try:
+        command.downgrade(cfg, "0022")
+        engine = create_engine(fresh_database_url)
+        with engine.begin() as conn:
+            rows = conn.execute(
+                text("SELECT message FROM notification_rules ORDER BY message")
+            ).all()
+            assert [r[0] for r in rows] == ["central_locking", "central_locking", "rule_name"]
+            with pytest.raises(IntegrityError), conn.begin_nested():
+                conn.execute(chosen, {"id": uuid.uuid4(), "m": "matched_values"})
         engine.dispose()
     finally:
         os.environ.pop("DATABASE_URL", None)

@@ -310,3 +310,9 @@ Two read-only review agents (security, QA) reported no High finding. Actioned, w
 - **Stored:** only the owner's choice, such as a lock code or `below 20`. Not a reading.
 - **Central locking in a push:** unchanged from the 2026-11-21 amendment: the fixed text only.
 - **Unchanged:** read-only calls, no command to the car, no door, trunk or window lock fields, and no new Zeekr call.
+
+## Amendment 2 (APPROVED by the owner, 2026-12-04; built, not released): readings sent in a push
+
+- **Battery %, one tyre pressure, 12 V and central locking** may be sent in a notification, only when a rule's message is `matched_values` (ADR-015 amendment 2). This is the first time readings leave the host.
+- **Still not sent, stored or logged:** position, distance, status, engine, gear, the VIN and the plate. Readings are never stored or logged.
+- **Unchanged:** read-only calls, no command to the car, no new Zeekr call.

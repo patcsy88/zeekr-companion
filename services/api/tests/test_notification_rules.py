@@ -19,6 +19,7 @@ from app.services.notification_rules import (
     decide_send,
     evaluate_rule,
     explain,
+    matched_values_text,
 )
 
 URL = "/api/v1/notification-rules"
@@ -210,7 +211,11 @@ def test_options_are_exact(client: TestClient, auth_headers: dict[str, str]) -> 
     ]
     assert all(n["verified"] is False for n in j["numbers"])
     assert [o["code"] for o in j["ops"]] == ["below", "above"]
-    assert [o["code"] for o in j["messages"]] == ["central_locking", "rule_name"]
+    assert [o["code"] for o in j["messages"]] == [
+        "central_locking",
+        "rule_name",
+        "matched_values",
+    ]
     assert j["limits"] == {
         "max_rules": 5,
         "max_conditions": 4,
@@ -429,3 +434,80 @@ def test_changing_only_the_message_keeps_the_last_result(
         headers=auth_headers,
     )
     assert edit.json()["last_matched"] is None
+
+
+# ---- the matched readings text (owner approved 2026-12-04) -----------------------------------
+
+TYRES = (250, 240, 190, 235)  # driver front, passenger front, driver rear, passenger rear
+
+
+@pytest.mark.parametrize(
+    ("conds", "reading", "want"),
+    [
+        ([BAT], RuleReading(battery_percent=17.6), "Battery 18% (below 20%)"),
+        ([V12], RuleReading(battery_12v=11.84), "12 V battery 11.8 V (below 12.0 V)"),
+        (
+            [TYRE],
+            RuleReading(tyres_kpa=TYRES),
+            "Tyre pressure 190 kPa Right rear (below 200 kPa)",
+        ),
+        (
+            [{**TYRE, "op": "below", "value": 245}],
+            RuleReading(tyres_kpa=(250, 240, 260, 235)),
+            "Tyre pressure 235 kPa Left rear (below 245 kPa)",
+        ),
+        (
+            [{**TYRE, "op": "above", "value": 245}],
+            RuleReading(tyres_kpa=(250, 260, 230, 235)),
+            "Tyre pressure 260 kPa Left front (above 245 kPa)",
+        ),
+        (
+            [{**TYRE, "value": 300}],
+            RuleReading(tyres_kpa=(250, 240, 260, 235)),
+            "Tyre pressure 235 kPa Left rear (below 300 kPa)",
+        ),
+        ([LOCK], RuleReading(central_locking="1"), "Central locking: Locked"),
+        ([UNLOCK], RuleReading(central_locking="0"), "Central locking: Unlocked"),
+        (
+            [BAT, LOCK, V12],
+            RuleReading(battery_percent=10, central_locking="1", battery_12v=13.0),
+            "Battery 10% (below 20%)\nCentral locking: Locked",
+        ),
+        (
+            [GEAR, BAT],
+            RuleReading(gear="0", battery_percent=5, nearest_km=3.2),
+            "Battery 5% (below 20%)",
+        ),
+        ([GEAR], RuleReading(gear="0"), "Rule matched."),
+    ],
+)
+def test_the_matched_readings_text(
+    conds: list[dict[str, Any]], reading: RuleReading, want: str
+) -> None:
+    assert matched_values_text(conds, reading) == want
+
+
+def test_the_matched_readings_text_never_holds_a_place() -> None:
+    reading = RuleReading(
+        battery_percent=5, vehicle_status="1", engine_status="engine-off", nearest_km=123.456
+    )
+    text = matched_values_text([BAT, VS, ENG], reading)
+    assert "123" not in text and "Parked" not in text and "engine" not in text.lower()
+
+
+def test_matched_readings_need_a_reading_condition(
+    client: TestClient, auth_headers: dict[str, str]
+) -> None:
+    for conds in ([GEAR], [VS, ENG], [{"field": "location", "where": "outside", "radius_km": 5}]):
+        r = client.post(
+            URL, json=rule(conditions=conds, message="matched_values"), headers=auth_headers
+        )
+        assert r.status_code == 400, r.text
+    ok = make(client, auth_headers, conditions=[GEAR, BAT], message="matched_values")
+    assert ok["message"] == "matched_values"
+    put = client.put(
+        f"{URL}/{ok['id']}",
+        json=rule(conditions=[GEAR], message="matched_values"),
+        headers=auth_headers,
+    )
+    assert put.status_code == 400

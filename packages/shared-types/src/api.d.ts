@@ -1543,7 +1543,7 @@ export interface components {
              * @default central_locking
              * @enum {string}
              */
-            message?: "central_locking" | "rule_name";
+            message?: "central_locking" | "rule_name" | "matched_values";
             /** Name */
             name: string;
         };
@@ -1594,7 +1594,7 @@ export interface components {
              * Message
              * @enum {string}
              */
-            message: "central_locking" | "rule_name";
+            message: "central_locking" | "rule_name" | "matched_values";
             /** Name */
             name: string;
         };

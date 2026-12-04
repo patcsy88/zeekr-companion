@@ -88,3 +88,7 @@ Reminder notifications, expense or warranty notifications, any command from a no
 ## Amendment (APPROVED by the owner, 2026-12-04; built, not released): the rule name as the text
 
 A rule may choose the rule's name as its push text (ADR-015 amendment of 2026-12-04). The name is typed by the owner and goes to the saved phones through the phone maker's push service. The tap target is still the Vehicle tab. The default is still the fixed Central locking text.
+
+## Amendment 2 (APPROVED by the owner, 2026-12-04; built, not released): readings in the text
+
+A rule may choose the matched readings as its push text (ADR-015 amendment 2). The text can hold a battery %, one tyre pressure with its position, a 12 V voltage and the central locking state. It goes to the saved phones through the phone maker's push service and can show on the lock screen. It is never stored or logged. It never holds a place, distance, status, engine or gear. The tap target is still the Vehicle tab.

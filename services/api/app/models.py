@@ -690,7 +690,9 @@ class NotificationRule(Base):
     __table_args__ = (
         CheckConstraint("char_length(name) BETWEEN 1 AND 60", name="name_valid"),
         CheckConstraint("match IN ('all', 'any')", name="match_valid"),
-        CheckConstraint("message IN ('central_locking', 'rule_name')", name="message_valid"),
+        CheckConstraint(
+            "message IN ('central_locking', 'rule_name', 'matched_values')", name="message_valid"
+        ),
         CheckConstraint(
             "jsonb_typeof(conditions) = 'array' AND jsonb_array_length(conditions) BETWEEN 1 AND 4",
             name="conditions_valid",

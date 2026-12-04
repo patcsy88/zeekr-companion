@@ -1223,3 +1223,12 @@ All changes are additive. Existing rules and requests keep working.
 | Options: `fields` | Gains `central_locking` with `Locked` and `Unlocked`, both `verified: true`. |
 
 Push text: `central_locking` sends "Central locking: Locked.", "Central locking: Unlocked." or "Central locking: no reading." `rule_name` sends the rule's name. A missing reading is unknown, so nothing is sent. No reading is stored, logged or returned.
+
+### Amendment 2: the matched readings message (APPROVED by the owner, 2026-12-04; ADR-015; built, not released)
+
+| Change | Detail |
+| --- | --- |
+| `message` value `matched_values` | Third choice after `central_locking` and `rule_name`. Options `messages` lists it as "The matched readings". |
+| Validation | `matched_values` needs at least one `central_locking`, `battery_percent`, `tyre_pressure` or `battery_12v` condition. Otherwise `400`, on create and on replace. |
+| Push text | One line per matched condition, for example `Tyre pressure 190 kPa Right rear (below 200 kPa)`. See ADR-015 amendment 2. If an OR rule matched only through a status, engine, gear or location condition, the text is `Rule matched.` |
+| Stored | Only the choice. No reading. |

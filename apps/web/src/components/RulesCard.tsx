@@ -23,7 +23,7 @@ interface Form {
   match: 'all' | 'any';
   cooldown: string;
   enabled: boolean;
-  message: 'central_locking' | 'rule_name';
+  message: 'central_locking' | 'rule_name' | 'matched_values';
   codes: Record<string, string[]>;
   numbers: Record<string, { op: '' | 'below' | 'above'; value: string }>;
   where: '' | 'outside' | 'inside';
@@ -128,6 +128,15 @@ function toInput(
     }
   }
   conditions.push(...numberConditions);
+  if (
+    f.message === 'matched_values' &&
+    !conditions.some((c) =>
+      ['central_locking', 'battery_percent', 'tyre_pressure', 'battery_12v'].includes(c.field),
+    )
+  )
+    return {
+      problem: 'The matched readings need a central locking, battery, tyre or 12 V condition.',
+    };
   if (conditions.length < 1) return { problem: 'Choose at least one condition.' };
   if (conditions.length > limits.max_conditions)
     return { problem: `A rule can have at most ${limits.max_conditions} conditions.` };
@@ -361,10 +370,14 @@ function RuleForm({
       <SelectField
         id="rule-message"
         label="Message"
-        hint="What the notification says. The rule's name goes through the phone maker's push service, so keep places and plates out of it."
+        hint="What the notification says. The rule's name or the matched readings go through the phone maker's push service and can show on the lock screen, so keep places and plates out of the name. The readings need a central locking, battery, tyre or 12 V condition."
         value={f.message}
         onChange={(e) => {
-          setF({ ...f, message: e.target.value === 'rule_name' ? 'rule_name' : 'central_locking' });
+          const v = e.target.value;
+          setF({
+            ...f,
+            message: v === 'rule_name' || v === 'matched_values' ? v : 'central_locking',
+          });
         }}
       >
         {options.messages.map((o) => (

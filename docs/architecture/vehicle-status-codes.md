@@ -63,7 +63,7 @@ Lookup tables for the status fields the app reads, or has approved reading, from
 
 - **Source:** the owner-run `--dump --include-lock-door` piped to `grep`, with only the lock line shared (ADR-009, amendment of 2026-11-15). The public Home Assistant integration's `lock.py` uses the same two codes. That is a second source and not proof.
 - **Where it is used:** the Vehicle card only, as `locked`, `unlocked` or `null`. The value is kept in memory with the last good read, and a failed read clears it. It is never stored, logged or sent to the model. Code: `map_central_lock` and `CENTRAL_LOCK_PATH` in `app/adapters/zeekr_live.py`.
-- **Notification rules:** a rule may compare it and may send its fixed text (ADR-009 and ADR-015 amendments, 2026-11-21 and 2026-12-04). Both codes are `confirmed`, so the screen shows no `unverified` mark for it.
+- **Notification rules:** a rule may compare it, send its fixed text, or send it as one line of the matched readings (ADR-009 and ADR-015 amendments, 2026-11-21 and 2026-12-04). Both codes are `confirmed`, so the screen shows no `unverified` mark for it.
 - **Excluded:** the door, trunk and window lock fields are not approved and are not listed here.
 
 ## "Parked" means two things

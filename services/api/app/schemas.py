@@ -14,6 +14,7 @@ from pydantic import (
     ConfigDict,
     Field,
     field_validator,
+    model_validator,
 )
 
 from app.clock import today_kl
@@ -1184,7 +1185,8 @@ EngineStatusCode = Literal["engine-off", "engine-running", "ready", "charging"]
 GearCode = Literal["0", "1", "2", "3"]
 CentralLockingCode = Literal["1", "0"]
 RuleMatch = Literal["all", "any"]
-RuleMessage = Literal["central_locking", "rule_name"]
+RuleMessage = Literal["central_locking", "rule_name", "matched_values"]
+READING_FIELDS = ("central_locking", "battery_percent", "tyre_pressure", "battery_12v")
 RuleOp = Literal["below", "above"]
 BATTERY_PERCENT_RANGE = (0, 100)
 TYRE_KPA_RANGE = (50, 500)
@@ -1307,6 +1309,16 @@ class NotificationRuleIn(_Input):
         if len(set(fields)) != len(fields):
             raise ValueError("each field may appear once")
         return value
+
+    @model_validator(mode="after")
+    def _readings_to_show(self) -> NotificationRuleIn:
+        if self.message == "matched_values" and not any(
+            c.field in READING_FIELDS for c in self.conditions
+        ):
+            raise ValueError(
+                "the matched readings need a central locking, battery, tyre or 12 V condition"
+            )
+        return self
 
 
 class NotificationRuleOut(BaseModel):

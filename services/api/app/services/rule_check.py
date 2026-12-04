@@ -35,6 +35,7 @@ from app.services.notification_rules import (
     decide_send,
     evaluate_rule,
     explain,
+    matched_values_text,
 )
 from app.services.push import PushService, push_enabled
 
@@ -178,10 +179,14 @@ class RuleCheck:
                 matched, phrase = rule.last_matched, "push not set up"
             else:
                 state: Any = self._app.state
+                body = {
+                    "rule_name": rule.name,
+                    "matched_values": matched_values_text(rule.conditions, reading),
+                }.get(rule.message, text)
                 with state.session_factory() as session:
                     out = PushService(
                         PushSubscriptionRepository(session), state.settings, state.push_sender
-                    ).send_all(rule.name if rule.message == "rule_name" else text, now, VEHICLE_URL)
+                    ).send_all(body, now, VEHICLE_URL)
                 if out.sent > 0:
                     went, phrase, sent_at = True, "matched, sent", now
                 else:
