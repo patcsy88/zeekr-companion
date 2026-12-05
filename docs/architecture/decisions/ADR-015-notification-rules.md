@@ -114,14 +114,14 @@ The owner asked for more selectable conditions: central locking first, then batt
    | `tyre_pressure`   | the four tyre pressures, in kPa               | whole number, 50 to 500 | any tyre is below or above it    |
    | `battery_12v`     | `maintenanceStatus.mainBatteryStatus.voltage` | steps of 0.1, 6 to 20 V | the reading is below or above it |
 
-   A missing reading is unknown. The tyre condition is unknown unless all four tyres are read. All three stay `unverified`. The ranges are the ones the mapper already keeps (`app/live_limits.py`). Same rules as before: 1 to 4 conditions, each field once, AND or OR, up to 5 rules.
+   A missing reading is unknown. The tyre condition is unknown unless all four tyres are read. All three were `unverified` when built and are now `confirmed` (see amendment 3). The ranges are the ones the mapper already keeps (`app/live_limits.py`). Same rules as before: 1 to 4 conditions, each field once, AND or OR, up to 5 rules.
 
 3. **Message choice.** A rule has a `message`: `central_locking` (the default, the fixed Central locking text) or `rule_name` (the rule's own name). Existing rules get `central_locking`, so their pushes do not change. This replaces the "Central locking label only" line in decision 9 and the matching "Not in scope" line.
 4. **Privacy.** Under `rule_name` the name the owner typed goes to the saved phones through the phone maker's push service. It must not hold a place or a plate. The screen says so beside the choice. The name is never sent under `central_locking`.
 5. **Data.** Migration `0022` adds `notification_rules.message` (text, not null, default `central_locking`, check constraint on the two values). The conditions are JSON, so they need no column. Only the owner's choices are stored: a limit such as `below 20`, never a reading. Take a fresh encrypted export before deploying.
 6. **Memory only, unchanged.** Battery, tyre pressure, 12 V and the lock state are read from the same read, used for the check and dropped. No new Zeekr call, setting or dependency.
 7. **Repeat pushes near a limit (owner: leave it).** A reading that hovers around a limit re-sends after each dip, held back only by the cooldown (default 10 minutes). No extra logic was added.
-8. **Limits.** None of this is tried on a real car or phone. Readings are at least 5 minutes apart. The new number labels are `unverified`.
+8. **Limits.** None of this is tried on a real car or phone. Readings are at least 5 minutes apart. The number labels were `unverified` at build time; see amendment 3.
 
 ## Amendment 2 (APPROVED by the owner, 2026-12-04; built, not released): the matched readings as the text
 
@@ -137,9 +137,22 @@ The owner asked for a push that says what matched, for example "Tyre pressure 19
    | `battery_12v`     | `12 V battery 11.8 V (below 12.0 V)`, to one decimal                                                     |
    | `central_locking` | `Central locking: Locked` or `Central locking: Unlocked`                                                 |
 
-3. **Tyre names.** `Right front`, `Left front`, `Right rear`, `Left rear`. The car is right-hand drive, so the card's Driver side is the right. The owner chose this mapping. The tyre names are `unverified`.
+3. **Tyre names.** `Right front`, `Left front`, `Right rear`, `Left rear`. The car is right-hand drive, so the card's Driver side is the right. The owner chose this mapping. The tyre names were `unverified` at build time; see amendment 3.
 4. **Never in the text:** location, distance, vehicle status, engine status and gear. Those labels are unverified and a place must never be sent.
 5. **Refused.** A rule with this message needs at least one central locking, battery, tyre pressure or 12 V condition. Otherwise the API answers `400`, and the screen says so before it sends.
 6. **Privacy.** For the first time car readings leave the host. They go to the saved phones through the phone maker's push service and can show on the lock screen. They are built in memory for the send, then dropped. They are never stored, logged or returned. The screen warns beside the choice.
 7. **Data.** Migration `0023` widens the `message` check to three values. Only the choice is stored. Downgrade sets those rules back to `central_locking`. Take a fresh encrypted export before deploying.
-8. **Limits.** Not tried on a real car or phone. Readings are at least 5 minutes apart and can be older when the phone shows the push.
+8. **Limits.** Not tried on a real car or phone when built (see amendment 3). Readings are at least 5 minutes apart and can be older when the phone shows the push.
+
+## Amendment 3 (owner confirmed on the car, 2026-12-05): the new labels are verified
+
+The owner deployed `v0.9.39`, then reported in chat on 2026-12-05 that the Rules card on the iPhone, a rule push on the car and phone, and the Vehicle card's live readings all worked. The owner confirmed these against the car:
+
+| Item                                                     | Confirmed                        |
+| -------------------------------------------------------- | -------------------------------- |
+| Battery %                                                | Matched the car                  |
+| Tyre pressure (kPa)                                      | Matched the car                  |
+| Tyre names (Right and Left, front and rear, RHD mapping) | The push named the correct wheel |
+| 12 V battery                                             | Matched the car                  |
+
+The screen no longer shows "Not yet confirmed on this car" beside these three number fields. The status, engine and gear labels, and the location labels, stay `unverified`. These are owner reports, not seen by the agent. Not checked: the push delay and a push for a rule that matches on several conditions.

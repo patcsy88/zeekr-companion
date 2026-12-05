@@ -49,7 +49,7 @@ function options(over: Partial<NotificationRuleOptions> = {}): NotificationRuleO
         min: 0,
         max: 100,
         step: 1,
-        verified: false,
+        verified: true,
       },
       {
         field: 'tyre_pressure',
@@ -58,7 +58,7 @@ function options(over: Partial<NotificationRuleOptions> = {}): NotificationRuleO
         min: 50,
         max: 500,
         step: 1,
-        verified: false,
+        verified: true,
       },
       {
         field: 'battery_12v',
@@ -67,7 +67,7 @@ function options(over: Partial<NotificationRuleOptions> = {}): NotificationRuleO
         min: 6,
         max: 20,
         step: 0.1,
-        verified: false,
+        verified: true,
       },
     ],
     ops: [

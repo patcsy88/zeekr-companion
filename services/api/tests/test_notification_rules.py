@@ -209,7 +209,7 @@ def test_options_are_exact(client: TestClient, auth_headers: dict[str, str]) -> 
         ("tyre_pressure", "kPa", 50, 500, 1),
         ("battery_12v", "V", 6, 20, 0.1),
     ]
-    assert all(n["verified"] is False for n in j["numbers"])
+    assert all(n["verified"] is True for n in j["numbers"])
     assert [o["code"] for o in j["ops"]] == ["below", "above"]
     assert [o["code"] for o in j["messages"]] == [
         "central_locking",

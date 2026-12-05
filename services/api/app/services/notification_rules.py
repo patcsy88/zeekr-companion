@@ -322,7 +322,7 @@ class NotificationRuleService:
                     min=BATTERY_PERCENT_RANGE[0],
                     max=BATTERY_PERCENT_RANGE[1],
                     step=1,
-                    verified=False,
+                    verified=True,
                 ),
                 RuleNumberOut(
                     field="tyre_pressure",
@@ -331,7 +331,7 @@ class NotificationRuleService:
                     min=TYRE_KPA_RANGE[0],
                     max=TYRE_KPA_RANGE[1],
                     step=1,
-                    verified=False,
+                    verified=True,
                 ),
                 RuleNumberOut(
                     field="battery_12v",
@@ -340,7 +340,7 @@ class NotificationRuleService:
                     min=BATTERY_12V_RANGE[0],
                     max=BATTERY_12V_RANGE[1],
                     step=0.1,
-                    verified=False,
+                    verified=True,
                 ),
             ],
             ops=_options(OP_LABELS, verified=True),
