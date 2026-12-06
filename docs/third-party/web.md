@@ -1,6 +1,6 @@
 # Web (npm) components
 
-Declared in `apps/web/package.json`; versions are from `apps/web/package-lock.json` (2026-11-21). Every version is pinned exactly.
+Declared in `apps/web/package.json`; versions are from `apps/web/package-lock.json` (2026-12-05). Every version is pinned exactly.
 
 ## Shipped in the app
 
@@ -8,7 +8,7 @@ Declared in `apps/web/package.json`; versions are from `apps/web/package-lock.js
 | -------------------------- | ------- | ---------- | -------------------------------- |
 | react                      | 19.3.0  | MIT        | The UI                           |
 | react-dom                  | 19.3.0  | MIT        | The UI                           |
-| react-router-dom           | 7.18.4  | MIT        | Page routing                     |
+| react-router-dom           | 7.18.7  | MIT        | Page routing                     |
 | @base-ui/react             | 1.9.0   | MIT        | Accessible UI parts              |
 | @sentry/browser            | 11.9.0  | MIT        | Optional browser error reporting |
 | idb                        | 8.0.4   | ISC        | Offline storage (IndexedDB)      |
@@ -34,7 +34,7 @@ Declared in `apps/web/package.json`; versions are from `apps/web/package-lock.js
 | typescript                  | 6.0.3   | Apache-2.0 | Type checks                                             |
 | eslint                      | 9.39.5  | MIT        | Lint                                                    |
 | @eslint/js                  | 9.39.5  | MIT        | Lint rules                                              |
-| typescript-eslint           | 8.71.1  | MIT        | Lint rules for TypeScript                               |
+| typescript-eslint           | 8.74.0  | MIT        | Lint rules for TypeScript                               |
 | eslint-plugin-jsx-a11y      | 6.10.2  | MIT        | Lint rules for accessibility                            |
 | eslint-plugin-react-hooks   | 7.1.1   | MIT        | Lint rules for hooks                                    |
 | globals                     | 17.13.0 | MIT        | Lint globals                                            |
@@ -55,8 +55,9 @@ Declared in `apps/web/package.json`; versions are from `apps/web/package-lock.js
 
 ## Also in the full tree (not direct, not shipped)
 
-| Component                                | Licence   | Note                             |
-| ---------------------------------------- | --------- | -------------------------------- |
-| lightningcss (and its platform packages) | MPL-2.0   | Used by Tailwind at build time   |
-| axe-core                                 | MPL-2.0   | Accessibility checks in tests    |
-| caniuse-lite                             | CC-BY-4.0 | Browser data used by build tools |
+| Component                                | Licence       | Note                                                                           |
+| ---------------------------------------- | ------------- | ------------------------------------------------------------------------------ |
+| lightningcss (and its platform packages) | MPL-2.0       | Used by Tailwind at build time                                                 |
+| axe-core                                 | MPL-2.0       | Accessibility checks in tests                                                  |
+| caniuse-lite                             | CC-BY-4.0     | Browser data used by build tools                                               |
+| @isaacs/nonrecursive-glob-match          | BlueOak-1.0.0 | Dev only; `minimatch` 11 needs it under `typescript-eslint` (added 2026-12-05) |
