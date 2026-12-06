@@ -21,15 +21,14 @@ def failing_stage(exc: BaseException) -> str:
     The login runs a fixed chain of steps, so the innermost library function says which step
     failed (for example `_check_user`, `_do_login_request` or `_bearer_login`).
     """
+    named = getattr(exc, STAGE_ATTRIBUTE, "")
+    if isinstance(named, str) and re.fullmatch(r"[A-Za-z0-9_]{1,40}", named):
+        return named
     found = "unknown"
     for frame, line in traceback.walk_tb(exc.__traceback__):
         module = str(frame.f_globals.get("__name__", ""))
         if module == LIBRARY_PACKAGE or module.startswith(LIBRARY_PACKAGE + "."):
             found = f"{frame.f_code.co_name} (line {line})"
-    if found == "unknown":
-        named = getattr(exc, STAGE_ATTRIBUTE, "")
-        if isinstance(named, str) and re.fullmatch(r"[A-Za-z0-9_]{1,40}", named):
-            return named
     return found
 
 

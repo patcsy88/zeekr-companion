@@ -139,6 +139,19 @@ def test_failing_stage_names_the_library_function_and_no_text(
     assert CANARY not in stage
 
 
+def test_a_stage_named_by_our_client_beats_the_library_frame(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(zeekr_error, "LIBRARY_PACKAGE", __name__)
+    try:
+        _bearer_login_stand_in()
+    except RuntimeError as exc:
+        setattr(exc, zeekr_error.STAGE_ATTRIBUTE, "_check_user")
+        assert check.failing_stage(exc) == "_check_user"
+        setattr(exc, zeekr_error.STAGE_ATTRIBUTE, f"bad stage {CANARY}")
+        assert check.failing_stage(exc).startswith("_bearer_login_stand_in (line ")
+
+
 def test_failing_stage_is_unknown_outside_the_library() -> None:
     try:
         _bearer_login_stand_in()
