@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import logging
 import time
+from collections.abc import Iterator
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 
-from app import security, totp
+from app import secret_box, security, totp
 from app.cli import set_mfa
 from tests.conftest import PASSWORD, TOKEN_SECRET, USERNAME
 
@@ -35,7 +36,7 @@ def _turn_on(client: TestClient, *, last_step: int = 0, recovery: list[str] | No
                 "INSERT INTO owner_mfa (id, secret, last_step, recovery_hashes, created_at, "
                 "updated_at) VALUES (1, :s, :l, :r, now(), now())"
             ),
-            {"s": SECRET, "l": last_step, "r": hashes},
+            {"s": secret_box.encrypt(SECRET, TOKEN_SECRET), "l": last_step, "r": hashes},
         )
 
 
@@ -56,7 +57,9 @@ def _code(offset: int = 0) -> str:
 
 
 @pytest.fixture(autouse=True)
-def _reset_mfa(client: TestClient) -> None:
+def _reset_mfa(client: TestClient) -> Iterator[None]:
+    _clear(client)
+    yield
     _clear(client)
 
 
@@ -308,7 +311,8 @@ def test_set_mfa_saves_only_after_a_right_code(
     row = _mfa_row(cli_env)
     assert row is not None
     secret, last_step, hashes = row
-    assert secret == captured["secret"] == _printed_secret(out)
+    assert secret_box.is_encrypted(secret) and captured["secret"] not in secret
+    assert secret_box.decrypt(secret, TOKEN_SECRET) == captured["secret"] == _printed_secret(out)
     assert abs(last_step - totp.current_step()) <= 1
     assert len(hashes) == totp.RECOVERY_COUNT and all(h.startswith("scrypt:") for h in hashes)
     assert "otpauth://" not in out  # the link is drawn as a QR code, not printed
@@ -393,3 +397,37 @@ def test_set_mfa_cancelled_changes_nothing(
     assert set_mfa.main([]) == 1
     assert _mfa_row(cli_env) is None
     assert "Cancelled" in capsys.readouterr().err
+
+
+# --- The secret is encrypted at rest (ADR-013 amendment, 2026-12-06) -----------------------------
+
+
+def test_the_stored_secret_is_encrypted_and_still_signs_in(client: TestClient) -> None:
+    _turn_on(client)
+    with _db(client).connect() as conn:  # type: ignore[attr-defined]
+        stored = conn.execute(text("SELECT secret FROM owner_mfa")).scalar_one()
+    assert stored.startswith("v1:") and SECRET not in stored
+    assert _login(client, _code()).status_code == 200  # type: ignore[attr-defined]
+
+
+def test_a_secret_that_cannot_be_opened_refuses_the_app_code_but_not_a_recovery_code(
+    client: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    _turn_on(client, recovery=["abcde-fghjk"])
+    with _db(client).begin() as conn:  # type: ignore[attr-defined]
+        conn.execute(
+            text("UPDATE owner_mfa SET secret = :s"),
+            {"s": secret_box.encrypt(SECRET, "another-token-secret-for-this-test-1")},
+        )
+    with caplog.at_level(logging.WARNING):
+        assert _login(client, _code()).status_code == 401  # type: ignore[attr-defined]
+    assert SECRET not in caplog.text and "v1:" not in caplog.text
+    assert _login(client, "abcde-fghjk").status_code == 200  # type: ignore[attr-defined]
+
+
+def test_a_plain_stored_secret_is_not_accepted(client: TestClient) -> None:
+    """After migration 0024 every secret is encrypted; a plain one is refused, never used."""
+    _turn_on(client)
+    with _db(client).begin() as conn:  # type: ignore[attr-defined]
+        conn.execute(text("UPDATE owner_mfa SET secret = :s"), {"s": SECRET})
+    assert _login(client, _code()).status_code == 401  # type: ignore[attr-defined]

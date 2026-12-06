@@ -22,7 +22,7 @@ Declared in `services/api/pyproject.toml`. Versions are what was installed on 20
 | segno               | 1.6.6   | BSD                        | QR code for the authenticator setup           | yes    | Approved 2026-11-06 (ADR-013).                                                                                                                            |
 | pywebpush           | 2.5.0   | MPL-2.0                    | Sends push notifications                      | yes    | Approved 2026-11-20 (ADR-014). Used unmodified.                                                                                                           |
 | py-vapid            | 1.9.6   | MPL-2.0                    | Signs push requests                           | no     | Comes with `pywebpush`. The package's own licence field is empty; MPL-2.0 is as recorded in ADR-014.                                                      |
-| cryptography        | 50.0.2  | Apache-2.0 or BSD-3-Clause | Encryption used by `pywebpush` and `py-vapid` | no     | Comes with `pywebpush`.                                                                                                                                   |
+| cryptography        | 50.0.2  | Apache-2.0 or BSD-3-Clause | Encrypts the two-step secret; also used by `pywebpush` and `py-vapid` | yes    | Direct pin approved 2026-12-06 (ADR-013 amendment); was already installed with `pywebpush`.                                                                                                                                   |
 
 ## Dev tools (not in the image)
 

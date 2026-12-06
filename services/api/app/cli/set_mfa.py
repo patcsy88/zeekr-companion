@@ -20,7 +20,7 @@ import sys
 
 import segno
 
-from app import totp
+from app import secret_box, totp
 from app.config import Settings
 from app.db import create_db_engine, create_session_factory
 from app.repositories.owner_account import OwnerAccountRepository
@@ -86,7 +86,9 @@ def _setup() -> int:
         codes = totp.new_recovery_codes()
         with factory() as session:
             OwnerMfaRepository(session).replace(
-                secret, step, [totp.hash_recovery(code) for code in codes]
+                secret_box.encrypt(secret, Settings().token_secret.get_secret_value()),
+                step,
+                [totp.hash_recovery(code) for code in codes],
             )
     finally:
         engine.dispose()

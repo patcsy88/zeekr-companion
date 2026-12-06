@@ -7,7 +7,7 @@ from typing import Literal, NamedTuple
 
 from sqlalchemy.orm import Session, sessionmaker
 
-from app import security, totp
+from app import secret_box, security, totp
 from app.errors import RateLimited, Unauthenticated
 from app.repositories.owner_account import OwnerAccountRepository
 from app.repositories.owner_mfa import OwnerMfaRepository
@@ -96,7 +96,12 @@ class AuthService:
         if totp.looks_like_recovery(supplied):
             match = totp.find_recovery(supplied, list(mfa.recovery_hashes))
             return None if match is None else _Factor("recovery", match)
-        step = totp.match_step(mfa.secret, supplied, after_step=mfa.last_step)
+        try:
+            plain = secret_box.decrypt(mfa.secret, self._token_secret)
+        except secret_box.SecretUnreadableError:
+            logger.warning("two-step secret cannot be opened; use a recovery code or set_mfa")
+            return None
+        step = totp.match_step(plain, supplied, after_step=mfa.last_step)
         return None if step is None else _Factor("step", step)
 
     def _spend(self, factor: _Factor) -> bool:

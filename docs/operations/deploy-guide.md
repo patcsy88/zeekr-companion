@@ -121,7 +121,7 @@ Once it is on, every sign-in needs the password and a code, with no trusted devi
 docker compose exec api python -m app.cli.set_mfa --off
 ```
 
-Codes depend on the host clock being right to within about 30 seconds; check that the host clock is synchronised. Sessions already signed in stay valid for up to an hour. To end them at once, change `TOKEN_SECRET` and run `docker compose up -d`. The update that adds this runs a database migration (`0016`), so take a fresh encrypted export first (section 7). The `segno` QR library is installed into the `api` image by the normal build; there is nothing extra to install.
+Codes depend on the host clock being right to within about 30 seconds; check that the host clock is synchronised. Sessions already signed in stay valid for up to an hour. To end them at once, change `TOKEN_SECRET` and run `docker compose up -d`. From the release that adds migration `0024`, the authenticator secret is encrypted with a key derived from `TOKEN_SECRET`, so changing it also stops the authenticator code working: sign in with a recovery code, then run `set_mfa` again. The update that adds this runs a database migration (`0016`; `0024` later encrypts the secret, so take a fresh encrypted export first as well), so take a fresh encrypted export first (section 7). The `segno` QR library is installed into the `api` image by the normal build; there is nothing extra to install.
 
 ### Optional: alerts on your iPhone (ADR-014)
 

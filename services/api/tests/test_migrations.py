@@ -34,7 +34,7 @@ def test_ac2_migrations_apply_and_rerun_cleanly(fresh_database_url: str) -> None
         with engine.connect() as conn:
             assert conn.execute(text("SELECT count(*) FROM alembic_version")).scalar_one() == 1
             assert (
-                conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0023"
+                conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0024"
             )
     finally:
         engine.dispose()
@@ -782,7 +782,7 @@ def test_0016_owner_mfa_checks_and_downgrade(fresh_database_url: str) -> None:
             insert(conn, **bad)
     with pytest.raises(DataError), engine.begin() as conn:
         conn.execute(text("DELETE FROM owner_mfa"))
-        insert(conn, s="A" * 65)
+        insert(conn, s="A" * 257)
     with pytest.raises(IntegrityError), engine.begin() as conn:
         conn.execute(text("DELETE FROM owner_mfa"))
         insert(conn)
@@ -800,6 +800,56 @@ def test_0016_owner_mfa_checks_and_downgrade(fresh_database_url: str) -> None:
         engine.dispose()
     finally:
         os.environ.pop("DATABASE_URL", None)
+    run_migrations(fresh_database_url)
+
+
+def test_0024_encrypts_the_mfa_secret_and_downgrade_restores_it(
+    fresh_database_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from alembic import command
+    from alembic.config import Config
+
+    from app import secret_box
+    from tests.conftest import API_ROOT, TOKEN_SECRET
+
+    plain = "TESTTESTTESTTESTTESTTESTTESTTEST"
+    cfg = Config(str(API_ROOT / "alembic.ini"))
+    cfg.set_main_option("script_location", str(API_ROOT / "alembic"))
+    monkeypatch.setenv("DATABASE_URL", fresh_database_url)
+    monkeypatch.setenv("TOKEN_SECRET", TOKEN_SECRET)
+
+    def stored() -> str:
+        engine = create_engine(fresh_database_url)
+        try:
+            with engine.connect() as conn:
+                return str(conn.execute(text("SELECT secret FROM owner_mfa")).scalar_one())
+        finally:
+            engine.dispose()
+
+    command.upgrade(cfg, "0023")
+    engine = create_engine(fresh_database_url)
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO owner_mfa (id, secret, last_step, recovery_hashes, created_at, "
+                "updated_at) VALUES (1, :s, 0, :r, now(), now())"
+            ),
+            {"s": plain, "r": ["scrypt:x"]},
+        )
+    engine.dispose()
+
+    command.upgrade(cfg, "head")
+    assert secret_box.is_encrypted(stored()) and plain not in stored()
+    assert secret_box.decrypt(stored(), TOKEN_SECRET) == plain
+
+    command.downgrade(cfg, "0023")
+    assert stored() == plain
+
+
+def test_0024_with_no_mfa_row_needs_no_token_secret(
+    fresh_database_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("TOKEN_SECRET", raising=False)
     run_migrations(fresh_database_url)
 
 
