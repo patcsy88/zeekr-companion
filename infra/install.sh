@@ -53,7 +53,8 @@ Safety:
     3 times; after that the other steps still run (MFA is skipped, because it needs an owner),
     it prints what is still to do and exits 0. Without --start, after the stack is up, run:
       docker compose exec api python -m app.cli.set_owner
-  - It never installs Docker and never runs sudo.
+  - It never installs anything and never runs sudo. On Debian and Ubuntu it prints the exact commands
+    for what is missing (sudo, curl, Docker and its Compose plugin, the docker group) for you to run.
 EOF
 }
 start_stack() {
@@ -265,19 +266,20 @@ if [ -e .env ]; then
   exit 1
 fi
 
-# --- System checks: nothing below runs sudo; it only prints what you can run yourself ----------
+# --- System checks: nothing below runs sudo or installs anything; it prints the commands for you to run ----------
 OS_RELEASE_FILE="${OS_RELEASE_FILE:-/etc/os-release}"
+CA_BUNDLE="${CA_BUNDLE:-/etc/ssl/certs/ca-certificates.crt}"
 os="$(uname -s)"
 arch="$(uname -m)"
-distro_id=""; distro_like=""; distro_name="$os"
+distro_id=""; distro_version=""; distro_codename=""; distro_name="$os"
 if [ "$os" = "Linux" ] && [ -r "$OS_RELEASE_FILE" ]; then
   # shellcheck source=/dev/null
-  IFS='|' read -r distro_id distro_like distro_name < <(. "$OS_RELEASE_FILE"; echo "${ID:-}|${ID_LIKE:-}|${PRETTY_NAME:-Linux}")
+  IFS='|' read -r distro_id distro_version distro_codename distro_name < <(. "$OS_RELEASE_FILE"; echo "${ID:-}|${VERSION_ID:-}|${UBUNTU_CODENAME:-${VERSION_CODENAME:-}}|${PRETTY_NAME:-Linux}")
 fi
 echo "System: $distro_name ($os, $arch)"
 
 if [ "$os" != "Linux" ]; then
-  echo "Note: this setup is meant for a Linux host (Ubuntu Server in the docs). Continuing on $os; the checks below still apply." >&2
+  echo "Note: this setup is meant for a Linux host (Debian or Ubuntu in the docs). Continuing on $os; the checks below still apply." >&2
 fi
 
 if grep -q 'ZEEKR_VERSION' docker-compose.yml 2>/dev/null; then
@@ -287,42 +289,168 @@ if grep -q 'ZEEKR_VERSION' docker-compose.yml 2>/dev/null; then
   esac
 fi
 
-debian_family=0
-case " $distro_id $distro_like " in *" debian "*|*" ubuntu "*|*" raspbian "*) debian_family=1 ;; esac
+# Debian 12 and 13 and Ubuntu LTS releases that Docker's install pages list; only these get generated commands.
+host_kind=other
+if [ "$os" = "Linux" ]; then
+  case "$distro_id:$distro_version" in
+    debian:12|debian:13) host_kind=debian ;;
+    ubuntu:22.04|ubuntu:24.04|ubuntu:26.04) host_kind=ubuntu ;;
+  esac
+  [ -n "$distro_codename" ] || host_kind=other
+fi
 
-suggest_docker() { # suggest_docker <what is missing>
-  {
-    echo "$1"
-    echo "This script never installs software or runs sudo for you. To install Docker Engine with the Compose plugin:"
-    echo "  Docker's install guide (apt repository on Ubuntu or Debian, as in ADR-004): https://docs.docker.com/engine/install/"
-    if [ "$debian_family" -eq 1 ]; then
-      echo "  Or, on Debian or Ubuntu, Docker's convenience script (proposed, not found in the repo; it runs as root, so read it first):"
-      echo "    curl -fsSL https://get.docker.com -o get-docker.sh"
-      echo "    less get-docker.sh"
-      echo "    sudo sh get-docker.sh"
+is_root=0; [ "$(id -u)" -ne 0 ] || is_root=1
+run_user="$(id -un)"
+S="sudo "; [ "$is_root" -eq 0 ] || S=""
+
+in_group() { case " $(id -nG 2>/dev/null) " in *" $1 "*) return 0 ;; esac; return 1; }
+pkg_installed() { dpkg-query -W -f='${Status}' "$1" 2>/dev/null | grep -q 'ok installed'; }
+
+docker_cli=0; compose_ok=0; wait_ok=0; daemon_ok=0; perm_denied=0
+if command -v docker >/dev/null 2>&1; then docker_cli=1; fi
+if [ "$docker_cli" -eq 1 ] && docker compose version >/dev/null 2>&1; then
+  compose_ok=1
+  up_help="$(docker compose up --help 2>&1 || true)"
+  case "$up_help" in *--wait*) wait_ok=1 ;; esac
+fi
+need_docker=0
+[ "$docker_cli$compose_ok$wait_ok" = "111" ] || need_docker=1
+if [ "$need_docker" -eq 0 ]; then
+  if docker_info_out="$(docker info 2>&1)"; then
+    daemon_ok=1
+  else
+    case "$docker_info_out" in *[Pp]ermission\ denied*) perm_denied=1 ;; esac
+  fi
+fi
+
+tool_pkgs=""
+if [ "$host_kind" != other ]; then
+  [ -e "$CA_BUNDLE" ] || tool_pkgs="$tool_pkgs ca-certificates"
+  command -v curl >/dev/null 2>&1 || tool_pkgs="$tool_pkgs curl"
+  command -v openssl >/dev/null 2>&1 || command -v python3 >/dev/null 2>&1 || tool_pkgs="$tool_pkgs openssl"
+fi
+daemon_stopped=0
+if [ "$need_docker" -eq 0 ] && [ "$daemon_ok" -eq 0 ] && [ "$perm_denied" -eq 0 ]; then daemon_stopped=1; fi
+group_step=0
+if [ "$is_root" -eq 0 ] && ! in_group docker; then
+  if [ "$need_docker" -eq 1 ] || [ "$perm_denied" -eq 1 ]; then group_step=1; fi
+fi
+
+plan_step=0
+plan_title() { plan_step=$((plan_step + 1)); echo; echo "# Step $plan_step: $1"; }
+
+print_plan() { # the commands are printed at column 0 so the heredoc below can be pasted as it is
+  local need_sudo=0 sudo_pkg=0 old="" old_list p deb_arch base_pkgs docker_ce=0 ufw_active=0
+  if [ "$is_root" -eq 0 ]; then
+    if ! command -v sudo >/dev/null 2>&1; then need_sudo=1; sudo_pkg=1
+    elif ! in_group sudo; then need_sudo=1
     fi
-    echo "Then run the same ./install.sh command again. Nothing was changed."
-  } >&2
-  exit 1
+  fi
+  if pkg_installed docker-ce; then docker_ce=1; fi
+  if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet ufw 2>/dev/null; then ufw_active=1; fi
+
+  echo "This host ($distro_name) needs a few things first. Nothing was changed."
+  echo "The commands are for the user $run_user. Run them yourself, in order, then run the same ./install.sh command again."
+  echo "Sources: Docker's install page for $host_kind and its Linux post-install page; the Debian Wiki page on sudo."
+
+  if [ "$need_sudo" -eq 1 ]; then
+    if [ "$sudo_pkg" -eq 1 ]; then plan_title "Install sudo and let $run_user use it. Needs the root password; run these one at a time."
+    else plan_title "Let $run_user use sudo (skip this if 'sudo -v' already works for you). Needs the root password."
+    fi
+    echo "su --login"
+    if [ "$sudo_pkg" -eq 1 ]; then echo "apt update"; echo "apt install sudo"; fi
+    echo "adduser $run_user sudo"
+    echo "exit"
+    echo "# Then log out and log back in, so the new group applies."
+  fi
+
+  if [ -n "$tool_pkgs" ] && { [ "$need_docker" -eq 0 ] || [ "$docker_ce" -eq 1 ]; }; then
+    plan_title "Install the tools this script needs"
+    echo "${S}apt update"
+    echo "${S}apt install$tool_pkgs"
+  fi
+
+  if [ "$need_docker" -eq 1 ]; then
+    if [ "$docker_ce" -eq 0 ]; then
+      old_list="docker.io docker-compose docker-doc docker-buildx podman-docker containerd runc"
+      if [ "$host_kind" = ubuntu ]; then old_list="docker.io docker-compose docker-compose-v2 docker-doc docker-buildx podman-docker containerd runc"; fi
+      for p in $old_list; do
+        if pkg_installed "$p"; then old="$old $p"; fi
+      done
+      if [ -n "$old" ]; then
+        plan_title "Remove the distribution's own Docker packages, which conflict with Docker's (found:$old)"
+        echo "${S}apt remove \$(dpkg --get-selections $old_list | cut -f1)"
+        echo "# Images, containers and volumes under /var/lib/docker are not removed by this."
+      fi
+      base_pkgs="ca-certificates curl"
+      case " $tool_pkgs " in *" openssl "*) base_pkgs="$base_pkgs openssl" ;; esac
+      deb_arch="$(dpkg --print-architecture 2>/dev/null || true)"
+      [ -n "$deb_arch" ] || deb_arch='$(dpkg --print-architecture)'
+      plan_title "Add Docker's apt repository and install Docker Engine with the Compose plugin"
+      echo "${S}apt update"
+      echo "${S}apt install $base_pkgs"
+      echo "${S}install -m 0755 -d /etc/apt/keyrings"
+      echo "${S}curl -fsSL https://download.docker.com/linux/$host_kind/gpg -o /etc/apt/keyrings/docker.asc"
+      echo "${S}chmod a+r /etc/apt/keyrings/docker.asc"
+      echo "${S}tee /etc/apt/sources.list.d/docker.sources <<EOF"
+      echo "Types: deb"
+      echo "URIs: https://download.docker.com/linux/$host_kind"
+      echo "Suites: $distro_codename"
+      echo "Components: stable"
+      echo "Architectures: $deb_arch"
+      echo "Signed-By: /etc/apt/keyrings/docker.asc"
+      echo "EOF"
+      echo "${S}apt update"
+      echo "${S}apt install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin"
+    else
+      plan_title "Update Docker Engine and the Compose plugin (Docker's page: upgrade by repeating its install step)"
+      echo "${S}apt update"
+      echo "${S}apt install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin"
+    fi
+    if [ "$ufw_active" -eq 1 ]; then
+      echo "# ufw is active: Docker's page warns that ports Docker publishes bypass ufw rules."
+    fi
+  fi
+
+  if [ "$daemon_stopped" -eq 1 ]; then
+    plan_title "Docker is installed but its service is not running"
+    echo "${S}systemctl status docker"
+    echo "${S}systemctl start docker"
+  fi
+
+  if [ "$group_step" -eq 1 ]; then
+    plan_title "Let $run_user run Docker without sudo"
+    echo "${S}groupadd --force docker"
+    echo "${S}usermod -aG docker $run_user"
+    echo "# Then log out and log back in (or run: newgrp docker)."
+    echo "# Members of the docker group have root-level access to this host."
+  fi
+  echo
+  echo "Then run the same ./install.sh command again."
 }
 
-command -v docker >/dev/null 2>&1 || suggest_docker "Docker is not installed."
-if ! docker compose version >/dev/null 2>&1; then
-  if [ "$debian_family" -eq 1 ]; then
-    echo "The Docker Compose plugin is missing. If Docker came from Docker's apt repository, proposed, not found in the repo: sudo apt-get install docker-compose-plugin" >&2
+if [ "$host_kind" = other ]; then
+  if [ "$need_docker" -eq 1 ]; then
+    {
+      echo "Docker, or its Compose plugin with 'up --wait', is missing."
+      echo "This script prints install commands only for Debian 12 and 13 and Ubuntu LTS 22.04, 24.04 and 26.04, and this system is $distro_name."
+      echo "Docker's install guide: https://docs.docker.com/engine/install/"
+      echo "Then run the same ./install.sh command again. Nothing was changed."
+    } >&2
+    exit 1
   fi
-  suggest_docker "The Docker Compose plugin (docker compose) is missing."
-fi
-docker compose up --help 2>&1 | grep -q -- '--wait' \
-  || suggest_docker "This Docker Compose is too old: it has no 'up --wait'."
-
-if ! docker info >/dev/null 2>&1; then
-  {
-    echo "Docker is installed but not usable by this user (the service may be stopped, or your user may not be allowed to use it)."
-    echo "  Check:  docker info"
-    echo "  Proposed, not found in the repo: sudo systemctl start docker   (if the service is stopped)"
-    echo "  Proposed, not found in the repo: sudo usermod -aG docker \"\$USER\"   then log out and in again (if permission is denied)"
-  } >&2
+  if [ "$daemon_ok" -eq 0 ]; then
+    {
+      echo "Docker is installed but not usable by this user (the service may be stopped, or your user may not be allowed to use it)."
+      echo "  Check:  docker info"
+      echo "  Docker's post-install steps: https://docs.docker.com/engine/install/linux-postinstall/"
+    } >&2
+    if [ "$start" -eq 1 ]; then echo "--start needs a working Docker, so nothing was changed." >&2; exit 1; fi
+    echo "Continuing: .env can be made without it, but 'docker compose up' will need it." >&2
+  fi
+elif [ "$need_docker" -eq 1 ] || [ -n "$tool_pkgs" ] || [ "$daemon_stopped" -eq 1 ] || [ "$group_step" -eq 1 ]; then
+  print_plan >&2
+  if [ "$need_docker" -eq 1 ] || [ -n "$tool_pkgs" ]; then exit 1; fi
   if [ "$start" -eq 1 ]; then echo "--start needs a working Docker, so nothing was changed." >&2; exit 1; fi
   echo "Continuing: .env can be made without it, but 'docker compose up' will need it." >&2
 fi

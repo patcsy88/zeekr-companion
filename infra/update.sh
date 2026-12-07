@@ -88,7 +88,17 @@ esac
 { [ "$BAR_WIDTH" -ge 4 ] && [ "$BAR_WIDTH" -le 40 ]; } || die "BAR_WIDTH must be 4 to 40 (got: $BAR_WIDTH)"
 
 for cmd in docker curl sort grep sed awk; do
-  command -v "$cmd" >/dev/null 2>&1 || die "needs $cmd"
+  if ! command -v "$cmd" >/dev/null 2>&1; then
+    if [ "$cmd" = curl ] && [ -r "${OS_RELEASE_FILE:-/etc/os-release}" ]; then
+      # Same releases as install.sh: Debian 12 and 13, Ubuntu LTS 22.04, 24.04 and 26.04.
+      # shellcheck source=/dev/null
+      case "$(. "${OS_RELEASE_FILE:-/etc/os-release}"; echo "${ID:-}:${VERSION_ID:-}")" in
+        debian:12|debian:13|ubuntu:22.04|ubuntu:24.04|ubuntu:26.04)
+          die "needs curl. Run: $( [ "$(id -u)" -eq 0 ] || printf 'sudo ' )apt install curl" ;;
+      esac
+    fi
+    die "needs $cmd"
+  fi
 done
 docker compose version >/dev/null 2>&1 || die "needs the Docker Compose plugin (docker compose)"
 [ -f docker-compose.yml ] || die "no docker-compose.yml in $here"
