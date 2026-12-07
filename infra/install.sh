@@ -1,4 +1,18 @@
-#!/usr/bin/env bash
+#!/bin/sh
+# shellcheck shell=bash
+# The guard below is plain POSIX sh, so a host without bash (a bare Alpine) gets help instead of a syntax error.
+if [ -z "${BASH_VERSION:-}" ]; then
+  if command -v bash >/dev/null 2>&1; then exec bash "$0" "$@"; fi
+  {
+    echo "$0 needs bash, and this host does not have it. Nothing was changed."
+    echo "On Alpine, run these one at a time (the first needs the root password):"
+    echo "su -"
+    echo "apk add bash"
+    echo "exit"
+    echo "Then run the same command again."
+  } >&2
+  exit 1
+fi
 # First-time setup of a release install: creates .env with fresh random secrets. Run ./install.sh --help.
 set -euo pipefail
 
@@ -269,6 +283,7 @@ fi
 # --- System checks: nothing below runs sudo or installs anything; it prints the commands for you to run ----------
 OS_RELEASE_FILE="${OS_RELEASE_FILE:-/etc/os-release}"
 CA_BUNDLE="${CA_BUNDLE:-/etc/ssl/certs/ca-certificates.crt}"
+APK_REPOSITORIES="${APK_REPOSITORIES:-/etc/apk/repositories}"
 os="$(uname -s)"
 arch="$(uname -m)"
 distro_id=""; distro_version=""; distro_codename=""; distro_name="$os"
@@ -279,7 +294,7 @@ fi
 echo "System: $distro_name ($os, $arch)"
 
 if [ "$os" != "Linux" ]; then
-  echo "Note: this setup is meant for a Linux host (Debian or Ubuntu in the docs). Continuing on $os; the checks below still apply." >&2
+  echo "Note: this setup is meant for a Linux host (Debian, Ubuntu or Alpine in the docs). Continuing on $os; the checks below still apply." >&2
 fi
 
 if grep -q 'ZEEKR_VERSION' docker-compose.yml 2>/dev/null; then
@@ -289,14 +304,19 @@ if grep -q 'ZEEKR_VERSION' docker-compose.yml 2>/dev/null; then
   esac
 fi
 
-# Debian 12 and 13 and Ubuntu LTS releases that Docker's install pages list; only these get generated commands.
+# Debian 12 and 13 and Ubuntu LTS releases that Docker's install pages list, and the two newest Alpine
+# branches on https://alpinelinux.org/releases/ (3.25 and 3.24, read 2026-12-07): only these get generated commands.
+# Update the Alpine pair when Alpine branches a new release (each May and November).
+alpine_latest="3.25"
+alpine_branch=""
 host_kind=other
 if [ "$os" = "Linux" ]; then
   case "$distro_id:$distro_version" in
     debian:12|debian:13) host_kind=debian ;;
     ubuntu:22.04|ubuntu:24.04|ubuntu:26.04) host_kind=ubuntu ;;
+    alpine:3.24.*|alpine:3.25.*) host_kind=alpine; alpine_branch="${distro_version%.*}" ;;
   esac
-  [ -n "$distro_codename" ] || host_kind=other
+  case "$host_kind" in debian|ubuntu) [ -n "$distro_codename" ] || host_kind=other ;; esac
 fi
 
 is_root=0; [ "$(id -u)" -ne 0 ] || is_root=1
@@ -304,7 +324,11 @@ run_user="$(id -un)"
 S="sudo "; [ "$is_root" -eq 0 ] || S=""
 
 in_group() { case " $(id -nG 2>/dev/null) " in *" $1 "*) return 0 ;; esac; return 1; }
-pkg_installed() { dpkg-query -W -f='${Status}' "$1" 2>/dev/null | grep -q 'ok installed'; }
+pkg_installed() {
+  if [ "$host_kind" = alpine ]; then apk info -e "$1" >/dev/null 2>&1
+  else dpkg-query -W -f='${Status}' "$1" 2>/dev/null | grep -q 'ok installed'
+  fi
+}
 
 docker_cli=0; compose_ok=0; wait_ok=0; daemon_ok=0; perm_denied=0
 if command -v docker >/dev/null 2>&1; then docker_cli=1; fi
@@ -335,42 +359,98 @@ group_step=0
 if [ "$is_root" -eq 0 ] && ! in_group docker; then
   if [ "$need_docker" -eq 1 ] || [ "$perm_denied" -eq 1 ]; then group_step=1; fi
 fi
+# Alpine keeps docker and sudo in its community repository; a fresh install may have it switched off.
+community_missing=0
+if [ "$host_kind" = alpine ] && [ -r "$APK_REPOSITORIES" ] && ! grep -qE '^[^#]*/community' "$APK_REPOSITORIES"; then community_missing=1; fi
 
 plan_step=0
 plan_title() { plan_step=$((plan_step + 1)); echo; echo "# Step $plan_step: $1"; }
 
+print_repo_lines() { # print_repo_lines <prefix>: switch on the community line of this release branch
+  echo "${1}sed -i 's|^#\\(.*/v${alpine_branch}/community\\)\$|\\1|' $APK_REPOSITORIES"
+  echo "# Check that one community line now has no # in front: grep community $APK_REPOSITORIES"
+}
+
 print_plan() { # the commands are printed at column 0 so the heredoc below can be pasted as it is
-  local need_sudo=0 sudo_pkg=0 old="" old_list p deb_arch base_pkgs docker_ce=0 ufw_active=0
+  local need_sudo=0 sudo_pkg=0 old="" old_list p deb_arch base_pkgs docker_ce=0 ufw_active=0 repo_done=0 tools_alone=0 docker_pkg=docker-ce
+  [ "$host_kind" != alpine ] || docker_pkg=docker
   if [ "$is_root" -eq 0 ]; then
     if ! command -v sudo >/dev/null 2>&1; then need_sudo=1; sudo_pkg=1
+    elif [ "$host_kind" = alpine ]; then in_group wheel || need_sudo=1
     elif ! in_group sudo; then need_sudo=1
     fi
   fi
-  if pkg_installed docker-ce; then docker_ce=1; fi
+  if pkg_installed "$docker_pkg"; then docker_ce=1; fi
   if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet ufw 2>/dev/null; then ufw_active=1; fi
+  if [ -n "$tool_pkgs" ]; then
+    if [ "$host_kind" = alpine ]; then
+      if [ "$need_docker" -eq 0 ] || [ "$docker_ce" -eq 1 ]; then tools_alone=1; fi
+    elif [ "$need_docker" -eq 0 ] || [ "$docker_ce" -eq 1 ]; then tools_alone=1
+    fi
+  fi
 
   echo "This host ($distro_name) needs a few things first. Nothing was changed."
   echo "The commands are for the user $run_user. Run them yourself, in order, then run the same ./install.sh command again."
-  echo "Sources: Docker's install page for $host_kind and its Linux post-install page; the Debian Wiki page on sudo."
+  if [ "$host_kind" = alpine ]; then
+    echo "Sources: Alpine's package index for the package names (checked in the 3.24 and 3.25 images); a third-party Alpine Docker guide for the service steps (Alpine's own wiki could not be read). Not tried on a real Alpine host."
+    if [ "$alpine_branch" != "$alpine_latest" ]; then
+      echo "Note: Alpine's release page supports the community repository (docker and sudo live there) only on the newest branch, $alpine_latest. This host runs $alpine_branch. Upgrading Alpine is your call; this script does not do it."
+    fi
+  else
+    echo "Sources: Docker's install page for $host_kind and its Linux post-install page; the Debian Wiki page on sudo."
+  fi
 
   if [ "$need_sudo" -eq 1 ]; then
     if [ "$sudo_pkg" -eq 1 ]; then plan_title "Install sudo and let $run_user use it. Needs the root password; run these one at a time."
     else plan_title "Let $run_user use sudo (skip this if 'sudo -v' already works for you). Needs the root password."
     fi
-    echo "su --login"
-    if [ "$sudo_pkg" -eq 1 ]; then echo "apt update"; echo "apt install sudo"; fi
-    echo "adduser $run_user sudo"
-    echo "exit"
+    if [ "$host_kind" = alpine ]; then
+      echo "su -"
+      if [ "$community_missing" -eq 1 ]; then print_repo_lines ""; repo_done=1; fi
+      if [ "$sudo_pkg" -eq 1 ]; then echo "apk update"; echo "apk add sudo"; fi
+      echo "echo '%wheel ALL=(ALL:ALL) ALL' > /etc/sudoers.d/wheel"
+      echo "chmod 0440 /etc/sudoers.d/wheel"
+      echo "visudo -c"
+      echo "addgroup $run_user wheel"
+      echo "exit"
+    else
+      echo "su --login"
+      if [ "$sudo_pkg" -eq 1 ]; then echo "apt update"; echo "apt install sudo"; fi
+      echo "adduser $run_user sudo"
+      echo "exit"
+    fi
     echo "# Then log out and log back in, so the new group applies."
   fi
 
-  if [ -n "$tool_pkgs" ] && { [ "$need_docker" -eq 0 ] || [ "$docker_ce" -eq 1 ]; }; then
-    plan_title "Install the tools this script needs"
-    echo "${S}apt update"
-    echo "${S}apt install$tool_pkgs"
+  if [ "$host_kind" = alpine ] && [ "$community_missing" -eq 1 ] && [ "$repo_done" -eq 0 ] && [ "$need_docker" -eq 1 ]; then
+    plan_title "Switch on Alpine's community repository (docker lives there)"
+    print_repo_lines "$S"
   fi
 
-  if [ "$need_docker" -eq 1 ]; then
+  if [ "$tools_alone" -eq 1 ]; then
+    plan_title "Install the tools this script needs"
+    if [ "$host_kind" = alpine ]; then
+      echo "${S}apk update"
+      echo "${S}apk add$tool_pkgs"
+    else
+      echo "${S}apt update"
+      echo "${S}apt install$tool_pkgs"
+    fi
+  fi
+
+  if [ "$need_docker" -eq 1 ] && [ "$host_kind" = alpine ]; then
+    if [ "$docker_ce" -eq 0 ]; then
+      plan_title "Install Docker Engine and the Compose plugin, start it now and at every boot"
+      echo "${S}apk update"
+      echo "${S}apk add docker docker-openrc docker-cli-compose$tool_pkgs"
+      echo "${S}rc-update add docker boot"
+      echo "${S}service docker start"
+    else
+      plan_title "Update Docker Engine and the Compose plugin"
+      echo "${S}apk update"
+      echo "${S}apk add -u docker docker-openrc docker-cli-compose"
+    fi
+  elif [ "$need_docker" -eq 1 ]; then
     if [ "$docker_ce" -eq 0 ]; then
       old_list="docker.io docker-compose docker-doc docker-buildx podman-docker containerd runc"
       if [ "$host_kind" = ubuntu ]; then old_list="docker.io docker-compose docker-compose-v2 docker-doc docker-buildx podman-docker containerd runc"; fi
@@ -414,14 +494,23 @@ print_plan() { # the commands are printed at column 0 so the heredoc below can b
 
   if [ "$daemon_stopped" -eq 1 ]; then
     plan_title "Docker is installed but its service is not running"
-    echo "${S}systemctl status docker"
-    echo "${S}systemctl start docker"
+    if [ "$host_kind" = alpine ]; then
+      echo "${S}service docker status"
+      echo "${S}service docker start"
+    else
+      echo "${S}systemctl status docker"
+      echo "${S}systemctl start docker"
+    fi
   fi
 
   if [ "$group_step" -eq 1 ]; then
     plan_title "Let $run_user run Docker without sudo"
-    echo "${S}groupadd --force docker"
-    echo "${S}usermod -aG docker $run_user"
+    if [ "$host_kind" = alpine ]; then
+      echo "${S}addgroup $run_user docker"
+    else
+      echo "${S}groupadd --force docker"
+      echo "${S}usermod -aG docker $run_user"
+    fi
     echo "# Then log out and log back in (or run: newgrp docker)."
     echo "# Members of the docker group have root-level access to this host."
   fi
@@ -433,7 +522,7 @@ if [ "$host_kind" = other ]; then
   if [ "$need_docker" -eq 1 ]; then
     {
       echo "Docker, or its Compose plugin with 'up --wait', is missing."
-      echo "This script prints install commands only for Debian 12 and 13 and Ubuntu LTS 22.04, 24.04 and 26.04, and this system is $distro_name."
+      echo "This script prints install commands only for Debian 12 and 13, Ubuntu LTS 22.04, 24.04 and 26.04, and Alpine 3.24 and 3.25, and this system is $distro_name."
       echo "Docker's install guide: https://docs.docker.com/engine/install/"
       echo "Then run the same ./install.sh command again. Nothing was changed."
     } >&2

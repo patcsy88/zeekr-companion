@@ -1,4 +1,18 @@
-#!/usr/bin/env bash
+#!/bin/sh
+# shellcheck shell=bash
+# The guard below is plain POSIX sh, so a host without bash (a bare Alpine) gets help instead of a syntax error.
+if [ -z "${BASH_VERSION:-}" ]; then
+  if command -v bash >/dev/null 2>&1; then exec bash "$0" "$@"; fi
+  {
+    echo "$0 needs bash, and this host does not have it. Nothing was changed."
+    echo "On Alpine, run these one at a time (the first needs the root password):"
+    echo "su -"
+    echo "apk add bash"
+    echo "exit"
+    echo "Then run the same command again."
+  } >&2
+  exit 1
+fi
 # Move a release install to the newest published version. Run ./update.sh --help for the flags.
 # Run it in the folder that holds docker-compose.yml and .env (the folder install.sh was run in).
 # A clone install that builds its own images is not supported: use deploy-guide.md section 7.
@@ -90,11 +104,13 @@ esac
 for cmd in docker curl sort grep sed awk; do
   if ! command -v "$cmd" >/dev/null 2>&1; then
     if [ "$cmd" = curl ] && [ -r "${OS_RELEASE_FILE:-/etc/os-release}" ]; then
-      # Same releases as install.sh: Debian 12 and 13, Ubuntu LTS 22.04, 24.04 and 26.04.
+      # Same releases as install.sh: Debian 12 and 13, Ubuntu LTS 22.04, 24.04 and 26.04, Alpine 3.24 and 3.25.
       # shellcheck source=/dev/null
       case "$(. "${OS_RELEASE_FILE:-/etc/os-release}"; echo "${ID:-}:${VERSION_ID:-}")" in
         debian:12|debian:13|ubuntu:22.04|ubuntu:24.04|ubuntu:26.04)
           die "needs curl. Run: $( [ "$(id -u)" -eq 0 ] || printf 'sudo ' )apt install curl" ;;
+        alpine:3.24.*|alpine:3.25.*)
+          die "needs curl. Run: $( [ "$(id -u)" -eq 0 ] || printf 'sudo ' )apk add curl" ;;
       esac
     fi
     die "needs $cmd"
