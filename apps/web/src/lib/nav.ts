@@ -71,6 +71,7 @@ export const MAIN_TABS: MainTab[] = [
       { to: '/setup', label: 'Profile' },
       { to: '/setup/renewals', label: 'Renewals' },
       { to: '/setup/notifications', label: 'Notifications' },
+      { to: '/setup/about', label: 'About' },
     ],
   },
 ];

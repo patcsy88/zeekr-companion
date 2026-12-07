@@ -76,6 +76,7 @@ jobs:
         with:
           context: .
           file: infra/web.Dockerfile
+          build-args: VITE_APP_VERSION=${{ env.VERSION }}
           platforms: linux/${{ matrix.arch }}
           load: true
           push: false

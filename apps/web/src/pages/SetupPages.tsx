@@ -5,6 +5,7 @@ import { EmptyState, HEAD, LIST, MUTED, SMALL } from '../components/ListParts';
 import { ReminderItem } from '../components/ReminderParts';
 import { Skeleton } from '../components/Skeleton';
 import { Button } from '../components/ui/button';
+import { Card } from '../components/ui/card';
 import { useReminders } from '../data/hooks';
 import { VehicleProfile } from './VehiclePage';
 
@@ -79,6 +80,53 @@ export function NotificationsPage() {
       <h1 id="notif-title">Notifications</h1>
       <PushCard />
       <RulesCard />
+    </section>
+  );
+}
+
+/** Set at build time from the release tag (infra/web.Dockerfile); a local build has none. */
+const APP_VERSION = (import.meta.env.VITE_APP_VERSION as string | undefined) || 'development build';
+
+const BUILT_WITH: [string, string][] = [
+  ['App', 'React, Vite, TypeScript, Tailwind CSS, Base UI'],
+  ['Offline', 'Installable web app (PWA), IndexedDB, Workbox'],
+  ['Server', 'Python, FastAPI, SQLAlchemy'],
+  ['Database', 'PostgreSQL'],
+  ['Hosting', 'Docker Compose, Caddy'],
+  ['Optional', 'Sentry, LangChain with Anthropic (both off unless configured)'],
+];
+
+export function AboutPage() {
+  return (
+    <section aria-labelledby="about-title">
+      <h1 id="about-title">About</h1>
+      <Card className="my-3 gap-1 p-5" data-testid="about-card">
+        <p className="m-0 font-bold text-2xl tracking-tight">Zeekr Companion</p>
+        <dl className="m-0 mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+          <dt className={MUTED}>Version</dt>
+          <dd className="m-0" data-testid="app-version">
+            {APP_VERSION}
+          </dd>
+          <dt className={MUTED}>Licence</dt>
+          <dd className="m-0">Apache License 2.0</dd>
+        </dl>
+        <p className="m-0 mt-2">🄯 2026 Unlimited Limited</p>
+        <p className={`${SMALL} m-0 mt-2`}>
+          An independent personal project. Not affiliated with or endorsed by Zeekr.
+        </p>
+      </Card>
+      <h2>Built with</h2>
+      <Card className="my-3 p-5">
+        <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1" aria-label="Technologies">
+          {BUILT_WITH.map(([k, v]) => (
+            <div key={k} className="contents">
+              <dt className={MUTED}>{k}</dt>
+              <dd className="m-0">{v}</dd>
+            </div>
+          ))}
+        </dl>
+      </Card>
+      <p className={SMALL}>Full list with licences: docs/third-party in the repository.</p>
     </section>
   );
 }

@@ -105,6 +105,20 @@ describe('AC-107: six main tabs', () => {
     );
   });
 
+  it('Setup has an About page with the version, copyright and technologies', async () => {
+    open('/setup/about');
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: 'About' })).toBeInTheDocument();
+    const row = screen.getByRole('navigation', { name: 'Setup pages' });
+    expect(within(row).getByRole('link', { name: 'About' })).toHaveAttribute(
+      'href',
+      '/setup/about',
+    );
+    expect(screen.getByTestId('app-version')).toHaveTextContent('development build');
+    expect(screen.getByTestId('about-card')).toHaveTextContent('2026 Unlimited Limited');
+    expect(screen.getByText('PostgreSQL')).toBeInTheDocument();
+  });
+
   it('Geofence points to Setup for phone alerts and no longer holds the card', async () => {
     // The page loads its settings. A real API error keeps the page online; an unhandled request
     // would mark the server unreachable and hide the link.

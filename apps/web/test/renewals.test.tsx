@@ -215,7 +215,7 @@ describe('AC-108: the Renewals page', () => {
       within(row)
         .getAllByRole('link')
         .map((l) => l.textContent),
-    ).toEqual(['Profile', 'Renewals', 'Notifications']);
+    ).toEqual(['Profile', 'Renewals', 'Notifications', 'About']);
     const main = screen.getByRole('navigation', { name: 'Main' });
     expect(within(main).getByRole('link', { name: 'Setup' })).toHaveAttribute(
       'aria-current',

@@ -17,6 +17,9 @@ COPY infra/check-dist.sh infra/check-dist.sh
 
 ARG VITE_SENTRY_DSN=
 ENV VITE_SENTRY_DSN=${VITE_SENTRY_DSN}
+# The release tag, shown in Setup, About. release-images.yml passes it; empty shows "development build".
+ARG VITE_APP_VERSION=
+ENV VITE_APP_VERSION=${VITE_APP_VERSION}
 RUN cd apps/web && npm run build
 # Fails the build if dist has no index.html, or has dotfiles or source maps.
 RUN cd infra && ./check-dist.sh ../apps/web/dist
