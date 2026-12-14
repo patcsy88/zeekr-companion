@@ -29,7 +29,6 @@ from app.errors import (
     UpstreamFailed,
 )
 from app.middleware import BodyLimitMiddleware, NoStoreMiddleware
-from app.observability import init_sentry
 from app.openapi_docs import install as install_openapi_docs
 from app.routers import (
     advisory,
@@ -144,10 +143,6 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings()
-    init_sentry(
-        settings.sentry_dsn.get_secret_value() if settings.sentry_dsn else None,
-        settings.sentry_environment,
-    )
     engine = create_db_engine(settings.database_url.get_secret_value())
 
     app = FastAPI(

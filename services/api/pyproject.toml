@@ -15,7 +15,6 @@ dependencies = [
     "psycopg[binary]>=3.2.3",
     "pydantic>=2.9",
     "pydantic-settings>=2.6",
-    "sentry-sdk>=2.0",
     # ADR-008 step 4, pinned exactly (owner condition). Calls Anthropic directly (owner decision
     # 2026-12-14); transitive packages resolve from this.
     "anthropic==2.20.0",

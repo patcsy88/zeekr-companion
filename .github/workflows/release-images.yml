@@ -70,7 +70,6 @@ jobs:
           provenance: false
           tags: ${{ env.API_IMAGE }}
 
-      # VITE_SENTRY_DSN is not passed, so browser error reporting is off in the published image.
       - name: Build web
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:

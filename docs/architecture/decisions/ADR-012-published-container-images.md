@@ -20,7 +20,7 @@ Labels: **confirmed** (read from a source or stated by the owner), **proposed**,
 3. **Build:** GitHub Actions, run only when a version tag of the form `vN.N.N` is pushed. It never runs on a push to `main`, so publishing is a deliberate step. The workflow uses the built-in `GITHUB_TOKEN` with `packages: write` and `contents: read` only. No personal access token and no stored secret.
 4. **CPU type:** `linux/amd64` only, because the owner's host is `x86_64`. The images will not run on an arm64 host. **Amended 2026-11-07, see below:** `linux/amd64` and `linux/arm64`.
 5. **Tags:** the version tag only (for example `v0.2.0`). No `latest`, so a deploy names a version and a rollback is a version change.
-6. **No secrets in the images.** The published `web` image is built with `VITE_SENTRY_DSN` empty, so browser error reporting is off in it (owner choice). The workflow checks each image for dotfiles and source maps before it pushes.
+6. **No secrets in the images.** The published `web` image is built with no keys (browser error reporting was removed on 2026-12-14, ADR-007 amendment). The workflow checks each image for dotfiles and source maps before it pushes.
 7. **Compose:** a separate, standalone `infra/docker-compose.release.yml` with `image:` lines and no `build:`. It is the one file to download. `infra/docker-compose.yml` is unchanged, so the owner's current host and development keep working. `ZEEKR_VERSION` in `.env` is required, with no default. A script, `infra/check-release-compose.sh`, fails if the two files drift in their service settings.
 8. **Pulling needs no login** once the packages are public. Pushing is done only by the workflow. The agent holds no registry credential.
 

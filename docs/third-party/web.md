@@ -10,7 +10,6 @@ Declared in `apps/web/package.json`; versions are from `apps/web/package-lock.js
 | react-dom                  | 19.3.0  | MIT        | The UI                           |
 | react-router-dom           | 7.18.7  | MIT        | Page routing                     |
 | @base-ui/react             | 1.9.0   | MIT        | Accessible UI parts              |
-| @sentry/browser            | 11.9.0  | MIT        | Optional browser error reporting |
 | idb                        | 8.0.4   | ISC        | Offline storage (IndexedDB)      |
 | class-variance-authority   | 0.7.1   | Apache-2.0 | Button and component styles      |
 | clsx                       | 2.1.1   | MIT        | Class names                      |
