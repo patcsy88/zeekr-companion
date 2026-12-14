@@ -56,7 +56,7 @@ docker build -t zeekr-companion-api:local -f services/api/Dockerfile services/ap
 docker build -t zeekr-companion-web:local -f infra/web.Dockerfile .
 ```
 
-- First real test of `anthropic==2.20.0`, `opentelemetry-*==1.46.1` and the dependency set without `sentry-sdk`, `langchain-core` and `langsmith` inside `python:3.13-slim`.
+- Already built on GitHub's Ubuntu runners: `trivy.yml` built both images from `3d964e1` and `620208a` (steps "Build the api image" and "Build the web image" succeeded, as did the Trivy scan and upload). That covers `anthropic==2.20.0`, `opentelemetry-*==1.46.1` and the dependency set without `sentry-sdk`, `langchain-core` and `langsmith` inside `python:3.13-slim`. The workflow does not fail on Trivy findings, and `smoke.sh` was not run, so the local builds and the smoke test are still open.
 - The web build runs `npm ci`, `npm run build` and `infra/check-dist.sh` (no dotfiles or source maps in the image).
 - Then run `infra/smoke.sh`. It uses a throwaway compose project and removes everything it created. It checks the proxy, and the CSP header served by `infra/Caddyfile` against `apps/web/csp.ts`.
 - `infra/check-release-compose.sh` fails if `docker-compose.yml` and `docker-compose.release.yml` drift. The Sentry error-reporting build arguments were removed from both. The car's Sentry mode settings (`SENTRY_CONFIRM_WAIT_SECONDS`, `GEOFENCE_AUTO_SENTRY_ALLOWED`) stay.
@@ -64,7 +64,8 @@ docker build -t zeekr-companion-web:local -f infra/web.Dockerfile .
 ## 5. Checks on a fresh install
 
 - `pip-audit` on the environment built from `services/api/pyproject.toml` (new image dependency: `anthropic`).
-- After a push, read the GitHub Actions results for `trivy.yml` and `semgrep.yml`. They only run on GitHub. `release-images.yml` runs only on a `vN.N.N` tag.
+- GitHub Actions on the pushed commits (read 2026-12-14 through the public API): `trivy` succeeded on `3d964e1` and `620208a`. `Semgrep` has not run on them (it runs on a schedule and on pull requests; its last run was on `af04325`, success). `release-images.yml` runs only on a `vN.N.N` tag.
+- Not readable without a token: the 2 moderate Dependabot findings GitHub reported on `main` (`https://github.com/patcsy88/zeekr-companion/security/dependabot`) and the Trivy findings in the Security tab. Read them there. Locally, `npm audit` shows 4 moderate findings in `vite-plugin-pwa`, `workbox-build`, `glob` and `minimatch`; whether Dependabot's 2 are the same is unconfirmed. The fix `npm` suggests is a breaking change, so it was not applied.
 - Optional, costs Anthropic credit, ask first: one `python -m app.cli.model_check` run against the new image, with `LITELLM_TRACING_KEY` set. A good run prints `Tracing: on.`, `Trace flushed to Lens: yes.` and a `trace_id=` line (`app/cli/model_check.py`, lines 49 to 61); the Lens receipt (`POST /v1/traces/receipt`, with the real `trace_id` and span ids) must return `received: true`.
 
 ## 6. Housekeeping (owner)
