@@ -38,7 +38,7 @@ Versions are read from the repo files (2026-11-21). **The licences in this file 
 | -------------------------------- | --------------------------------- | ---------------- |
 | Sentry                           | Error reporting (API and browser) | ADR-007          |
 | Anthropic API                    | Advisory explanations             | ADR-008          |
-| LangSmith                        | Tracing of those calls            | ADR-008          |
+| Lens (self-hosted)                | Tracing of those calls            | ADR-008          |
 | Zeekr app interface (unofficial) | Live car data and Sentry command  | ADR-009, ADR-010 |
 | Phone maker's push service       | Delivering push notifications     | ADR-014          |
 | Firecrawl (free tier)            | Research only, never in the app   | ADR-005          |

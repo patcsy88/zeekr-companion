@@ -109,12 +109,15 @@ def reply_text(content: Any) -> str:
     if isinstance(content, str):
         return content
     if isinstance(content, list):
-        parts = [
-            b if isinstance(b, str) else b.get("text", "")
-            for b in content
-            if isinstance(b, str) or (isinstance(b, dict) and b.get("type") == "text")
-        ]
-        return "".join(p for p in parts if isinstance(p, str))
+        parts: list[str] = []
+        for block in content:
+            if isinstance(block, dict):
+                kind, text = block.get("type"), block.get("text")
+            else:
+                kind, text = getattr(block, "type", None), getattr(block, "text", None)
+            if kind == "text" and isinstance(text, str):
+                parts.append(text)
+        return "".join(parts)
     return ""
 
 
@@ -150,6 +153,17 @@ class Tracing:
     environment: str
 
 
+@dataclass(frozen=True)
+class _Reply:
+    text: str
+    input_tokens: int | None
+    output_tokens: int | None
+
+
+def _token_count(value: Any) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
 class AnthropicReasoningModel:
     def __init__(
         self,
@@ -157,38 +171,42 @@ class AnthropicReasoningModel:
         model_id: str,
         *,
         tracing: Tracing | None = None,
-        chat_factory: Callable[[], Any] | None = None,
+        client_factory: Callable[[], Any] | None = None,
         base_url: str | None = None,
     ) -> None:
         self.model_id = model_id
         self._tracing = tracing
-        if chat_factory is not None:
-            self._chat = chat_factory()
+        if client_factory is not None:
+            self._client = client_factory()
         else:
-            from langchain_anthropic import ChatAnthropic
+            from anthropic import Anthropic
 
-            extra: dict[str, Any] = {"base_url": base_url} if base_url else {}
-            self._chat = ChatAnthropic(
-                model=model_id,
+            # The SDK's own spans stay off: the only trace is the one built in `_invoke`.
+            self._client = Anthropic(
                 api_key=api_key,
-                max_tokens=1024,
+                base_url=base_url or None,
                 timeout=30,
                 max_retries=1,
-                **extra,
+                open_telemetry=False,
             )
 
-    def _chat_invoke(self, system: str, user: str) -> Any:
-        from langchain_core.messages import HumanMessage, SystemMessage
-        from langsmith import tracing_context
-
-        # LangChain's own tracing stays off: it would send the chat model's settings, which
-        # include the endpoint address.
-        with tracing_context(enabled=False):
-            return self._chat.invoke([SystemMessage(content=system), HumanMessage(content=user)])
+    def _chat_invoke(self, system: str, user: str) -> _Reply:
+        message = self._client.messages.create(
+            model=self.model_id,
+            max_tokens=1024,
+            system=system,
+            messages=[{"role": "user", "content": user}],
+        )
+        usage = getattr(message, "usage", None)
+        return _Reply(
+            reply_text(message.content),
+            _token_count(getattr(usage, "input_tokens", None)),
+            _token_count(getattr(usage, "output_tokens", None)),
+        )
 
     def _invoke(
         self, system: str, user: str
-    ) -> tuple[Any, Exception | None, tuple[str, tuple[str, ...]] | None]:
+    ) -> tuple[_Reply | None, Exception | None, tuple[str, tuple[str, ...]] | None]:
         """The reply, the failure if any, and the trace and span IDs when tracing is on. A failure
         is recorded by its type only, since a connection error message can name the endpoint."""
         t = self._tracing
@@ -200,7 +218,7 @@ class AnthropicReasoningModel:
         from opentelemetry.trace import Status, StatusCode
 
         tracer = t.provider.get_tracer("zeekr-companion.advisory")
-        reply: Any = None
+        reply: _Reply | None = None
         failure: Exception | None = None
         with (
             tracer.start_as_current_span(
@@ -234,26 +252,22 @@ class AnthropicReasoningModel:
                 chat.set_status(Status(StatusCode.ERROR, name))
                 root.set_status(Status(StatusCode.ERROR, name))
             else:
-                text = reply_text(reply.content)
                 chat.set_attribute(
                     "gen_ai.output.messages",
                     json.dumps(
                         [
                             {
                                 "role": "assistant",
-                                "parts": [{"type": "text", "content": text}],
+                                "parts": [{"type": "text", "content": reply.text}],
                                 "finish_reason": "stop",
                             }
                         ]
                     ),
                 )
-                usage = getattr(reply, "usage_metadata", None) or {}
-                for key, attr in (
-                    ("input_tokens", "gen_ai.usage.input_tokens"),
-                    ("output_tokens", "gen_ai.usage.output_tokens"),
-                ):
-                    if isinstance(usage.get(key), int):
-                        chat.set_attribute(attr, usage[key])
+                if reply.input_tokens is not None:
+                    chat.set_attribute("gen_ai.usage.input_tokens", reply.input_tokens)
+                if reply.output_tokens is not None:
+                    chat.set_attribute("gen_ai.usage.output_tokens", reply.output_tokens)
         root_ctx, chat_ctx = root.get_span_context(), chat.get_span_context()
         ids = (
             format(root_ctx.trace_id, "032x"),
@@ -273,19 +287,17 @@ class AnthropicReasoningModel:
         logger.info("advisory model request: %s", request_text)
         reply, failure, ids = self._invoke(SYSTEM_PROMPT, user)
         trace_id, span_ids = (ids[0], ids[1]) if ids else (None, ())
-        if failure is not None:
-            logger.warning("advisory model call failed: %s", type(failure).__name__)
+        if failure is not None or reply is None:
+            name = type(failure).__name__ if failure is not None else "NoReply"
+            logger.warning("advisory model call failed: %s", name)
             return ModelResult(request_text, None, None, None, "error", None, trace_id, span_ids)
-        text = reply_text(reply.content)
-        usage = getattr(reply, "usage_metadata", None) or {}
-        tokens_in, tokens_out = usage.get("input_tokens"), usage.get("output_tokens")
-        logger.info("advisory model reply: %s", text)
-        parsed = parse_reply(text)
+        logger.info("advisory model reply: %s", reply.text)
+        parsed = parse_reply(reply.text)
         return ModelResult(
             request_text,
-            text,
-            tokens_in if isinstance(tokens_in, int) else None,
-            tokens_out if isinstance(tokens_out, int) else None,
+            reply.text,
+            reply.input_tokens,
+            reply.output_tokens,
             "ok" if parsed else "invalid_output",
             parsed,
             trace_id,

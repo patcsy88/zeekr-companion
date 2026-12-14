@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -35,25 +36,35 @@ GOOD = json.dumps({"explanation": "Limit comes first.", "urgency": "high"})
 
 
 class FakeReply:
-    def __init__(self, content: str) -> None:
-        self.content = content
-        self.usage_metadata = {"input_tokens": 12, "output_tokens": 7}
+    """What the SDK returns: a list of content blocks and a usage object."""
+
+    def __init__(self, content: str | list[Any]) -> None:
+        self.content = [{"type": "text", "text": content}] if isinstance(content, str) else content
+        self.usage = SimpleNamespace(input_tokens=12, output_tokens=7)
 
 
 class FakeChat:
+    """A stand-in for the Anthropic client: `messages.create(**kwargs)`."""
+
     def __init__(self, reply: str | Exception = GOOD) -> None:
         self.reply = reply
-        self.calls: list[Any] = []
+        self.calls: list[dict[str, Any]] = []
+        self.messages = self
 
-    def invoke(self, messages: Any) -> FakeReply:
-        self.calls.append(messages)
+    def create(self, **kwargs: Any) -> FakeReply:
+        self.calls.append(kwargs)
         if isinstance(self.reply, Exception):
             raise self.reply
         return FakeReply(self.reply)
 
 
+def sent_text(chat: FakeChat) -> str:
+    """Everything the fake client was asked to send, as one string."""
+    return json.dumps([[c["system"], c["messages"]] for c in chat.calls])
+
+
 def model_with(chat: FakeChat) -> AnthropicReasoningModel:
-    return AnthropicReasoningModel("k", "model-x", chat_factory=lambda: chat)
+    return AnthropicReasoningModel("k", "model-x", client_factory=lambda: chat)
 
 
 def test_prompt_contains_only_approved_fields() -> None:
@@ -149,10 +160,11 @@ def test_reply_text_reads_only_text_blocks() -> None:
     assert reasoning.reply_text(None) == ""
     assert reasoning.reply_text([{"type": "thinking", "thinking": "x"}]) == ""
     chat = FakeChat()
-    chat.reply = GOOD
-    reply = FakeReply(blocks)  # type: ignore[arg-type]
-    chat.invoke = lambda _m: reply  # type: ignore[method-assign]
+    reply = FakeReply(blocks)
+    chat.create = lambda **_k: reply  # type: ignore[method-assign]
     assert model_with(chat).explain("date_vs_km_warranty", DATE_INPUTS).outcome == "ok"
+    sdk_block = SimpleNamespace(type="text", text=GOOD)
+    assert reasoning.reply_text([SimpleNamespace(type="thinking", text="x"), sdk_block]) == GOOD
 
 
 def test_base_url_is_cleaned_and_reaches_the_client(database_url: str) -> None:
@@ -162,8 +174,8 @@ def test_base_url_is_cleaned_and_reaches_the_client(database_url: str) -> None:
     with pytest.raises(ValueError):
         make_settings(database_url, advisory_model_base_url="proxy.invalid:1234")
     model = AnthropicReasoningModel("k", "model-x", base_url="http://proxy.invalid:1234")
-    assert str(model._chat.anthropic_api_url) == "http://proxy.invalid:1234"
-    assert model._chat.temperature is None
+    assert str(model._client.base_url).rstrip("/") == "http://proxy.invalid:1234"
+    assert model._client.max_retries == 1
 
 
 def test_empty_env_values_are_unset(database_url: str) -> None:
@@ -186,7 +198,7 @@ def traced_model(chat: Any) -> tuple[AnthropicReasoningModel, InMemorySpanExport
         exporter, "zeekr-companion", "production", batch=False
     )
     tracing = reasoning.Tracing(provider, "zeekr-companion", "production")
-    model = AnthropicReasoningModel("k", "model-x", tracing=tracing, chat_factory=lambda: chat)
+    model = AnthropicReasoningModel("k", "model-x", tracing=tracing, client_factory=lambda: chat)
     return model, exporter
 
 
@@ -301,10 +313,10 @@ def test_a_trace_never_holds_the_endpoint_keys_or_host_details() -> None:
         base_url="http://proxy.invalid:1234",
     )
 
-    def unreachable(_messages: Any) -> Any:
+    def unreachable(**_kwargs: Any) -> Any:
         raise ConnectionError("could not reach http://proxy.invalid:1234")
 
-    model._chat = type("Chat", (), {"invoke": staticmethod(unreachable)})()
+    model._client = SimpleNamespace(messages=SimpleNamespace(create=unreachable))
     result = model.explain("date_vs_km_warranty", DATE_INPUTS)
     assert result.outcome == "error" and result.trace_id is not None
     spans = exporter.get_finished_spans()
@@ -320,34 +332,11 @@ def test_a_trace_never_holds_the_endpoint_keys_or_host_details() -> None:
     assert set(spans[0].resource.attributes) == {"service.name", "deployment.environment.name"}
 
 
-def test_the_chat_model_itself_is_never_traced_by_langchain() -> None:
-    seen: list[Any] = []
-
-    class Chat(FakeChat):
-        def invoke(self, messages: Any) -> FakeReply:
-            from langsmith.run_helpers import get_tracing_context
-
-            seen.append(get_tracing_context().get("enabled"))
-            return super().invoke(messages)
-
-    traced_model(Chat())[0].explain("date_vs_km_warranty", DATE_INPUTS)
-    assert seen == [False]
-
-
 def test_tracing_is_off_without_the_switch(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("LENS_TRACES_ENDPOINT", "http://lens.invalid:4318/v1/traces")
     monkeypatch.setenv("LITELLM_TRACING_KEY", FAKE_TRACING_KEY)
-    seen: list[Any] = []
-
-    class Chat(FakeChat):
-        def invoke(self, messages: Any) -> FakeReply:
-            from langsmith.run_helpers import get_tracing_context
-
-            seen.append(get_tracing_context().get("enabled"))
-            return super().invoke(messages)
-
-    result = model_with(Chat()).explain("date_vs_km_warranty", DATE_INPUTS)
-    assert seen == [False]
+    result = model_with(FakeChat()).explain("date_vs_km_warranty", DATE_INPUTS)
+    assert result.outcome == "ok"
     assert result.trace_id is None and result.span_ids == ()
 
 
@@ -399,7 +388,7 @@ def test_run_with_model_stores_explanation_and_audit(database_url: str, password
                 "model_id": "model-x",
             }
         assert len(chat.calls) == 2
-        sent = json.dumps([[m.content for m in call] for call in chat.calls])
+        sent = sent_text(chat)
         assert "Private warranty name" not in sent and "private note" not in sent
         calls = c.get("/api/v1/advisory/model-calls", headers=h).json()["items"]
         assert len(calls) == 2 and {x["outcome"] for x in calls} == {"ok"}

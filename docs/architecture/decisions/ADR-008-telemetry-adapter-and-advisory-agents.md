@@ -1,6 +1,6 @@
 # ADR-008: Read-only telemetry adapter and advisory agents
 
-- Status: **Accepted for design on 2026-10-29. Steps 1 to 3 are deployed with the model off. Step 4 (the model call) is built and tested with a fake chat model, not deployed, and no real model has been called.** The owner accepted advisory-only agents (decision 5), the first conditions, a hosted model from the start (replacing the rules-first order in decision 7), Anthropic as the provider with a monthly cap of USD 10.00, the derived-values-only field list, host logging, and LangChain, LangGraph and LangSmith (free tier, with conditions). The owner still has to set and check the cap in the Anthropic console and create the keys (see "Owner approvals").
+- Status: **Accepted for design on 2026-10-29. Steps 1 to 3 are deployed with the model off. Step 4 (the model call) is built and tested with a fake chat model, not deployed, and no real model has been called.** The owner accepted advisory-only agents (decision 5), the first conditions, a hosted model from the start (replacing the rules-first order in decision 7), Anthropic as the provider with a monthly cap of USD 10.00, the derived-values-only field list, host logging, and LangChain and LangGraph (with conditions). The owner still has to set and check the cap in the Anthropic console and create the keys (see "Owner approvals").
 - Date: 2026-10-29
 - Related: `docs/research/vehicle-integrations.md` (R1, M29, M30, M42), AGENTS.md principles 5 to 7 and the approval gates, ADR-005.
 
@@ -70,34 +70,27 @@ The owner chose **Anthropic, with a spending cap**. The monthly cap amount is no
 
 ## Frameworks and tracing (owner decision 2026-10-29)
 
-The owner approved **LangChain, LangGraph and LangSmith**. The agent had recommended using none of them for the first build; this is the owner's call and is recorded as approved. Conditions that come with the approval:
+The owner approved **LangChain and LangGraph**, and a hosted trace service (replaced by Lens on 2026-12-14, see the last amendment). The agent had recommended using none of them for the first build; this is the owner's call and is recorded as approved. Conditions that come with the approval:
 
-- **LangChain and LangGraph (free libraries, new dependencies).** Added only when the build starts, pinned exactly, and covered by `pip-audit` and the licence check like every other dependency. The model call still goes through the internal `ReasoningModel` interface, so the provider and the framework stay swappable. The Anthropic integration package is added only if needed.
-- **LangSmith (new external service).** Free Developer plan only, with a spend limit and no paid upgrade. Facts from LangSmith's public pages, read by the agent on 2026-10-29 and not confirmed by the owner:
-  - The Developer plan is $0 per seat for 1 seat and includes 5,000 base traces a month, then pay-as-you-go. A spend limit must be set so it cannot go beyond the free allowance.
-  - Base traces are kept 14 days. Extended traces are kept 180 days and cost extra; do not use them.
-  - LangSmith says it does not train on customer data and that traces remain private to the organisation.
-  - The region is chosen when the account is created: US, EU (stored in the Netherlands), APAC or AWS US. Pricing and terms are the same. Data cannot be migrated between regions later. Region does not matter to the owner; the suggested default is EU, to match the Sentry choice. The owner picks at sign-up.
-  - Some trace metadata may be kept indefinitely for analytics and billing.
-  - Not checked: LangSmith's Terms of Service and data-processing terms.
+- **LangChain and LangGraph (free libraries, new dependencies). Superseded for LangChain on 2026-12-14: see the last amendment.** Added only when the build starts, pinned exactly, and covered by `pip-audit` and the licence check like every other dependency. The model call still goes through the internal `ReasoningModel` interface, so the provider and the framework stay swappable. The Anthropic integration package is added only if needed.
+- **Hosted trace service (new external service, replaced by Lens on 2026-12-14).** Free plan only, with a spend limit and no paid upgrade. Its retention, region and terms were read by the agent on 2026-10-29 and were not confirmed by the owner. Extended retention is not used.
 - **What may be traced.** The same limit as decision 7. A trace holds a prompt and a reply, so it may contain only the approved derived values. No notes, names, VIN, plate, certificate numbers, GPS, usernames, tokens or free text.
   - Tracing is **off by default** and is switched on only by an explicit setting in the host `infra/.env`. Tests and local runs trace nothing.
   - Client-side scrubbing runs before anything is sent, and a test with fake secrets proves it, as with the Sentry scrubbers.
-  - Engine and other LangSmith features that read trace data or connect to GitHub stay off.
-- **The LangSmith key** is created by the owner and goes only into the host `infra/.env`. It is never pasted into chat or committed.
-- **Host logs stay the primary audit record.** LangSmith is a second copy for debugging, not the record of what left the host.
-- **Second third party.** With LangSmith, derived values reach two companies (Anthropic and LangChain), each with its own retention. This is accepted by the owner.
+  - Features of the trace service that read trace data or connect to GitHub stay off.
+- **The trace key** is created by the owner and goes only into the host `infra/.env`. It is never pasted into chat or committed.
+- **Host logs stay the primary audit record.** The trace service is a second copy for debugging, not the record of what left the host.
+- **Second third party.** With a hosted trace service, derived values reach two companies (Anthropic and the trace provider), each with its own retention. This is accepted by the owner.
 
 ### Amendment 2026-11-16: traces hold the prompt and the reply (owner decision)
 
-The owner asked for LangSmith tracing of the model call, filed under an agent address, and approved this design with the environment `production` (the Pi is the real host).
+The owner asked for tracing of the model call, filed under an agent address, and approved this design with the environment `production` (the Pi is the real host).
 
-- **Content.** Each model call becomes one LangSmith run (`advisory_explanation`, type `llm`). It holds the system prompt, the user prompt (only the approved derived values from decision 7, built by `build_prompt`), the reply text, the model name and the token counts. Until now the client stripped all inputs, outputs and metadata, so only timing and status were sent; those hooks are removed. The limit above still holds: no notes, names, VIN, plate, certificate numbers, GPS, usernames or free text can reach the prompt, because `build_prompt` refuses any other field.
-- **Not sent.** The endpoint address (for example the proxy's), the model key and the LangSmith key, and the host's runtime details (platform and library versions, `omit_traced_runtime_info`). LangChain's own tracing of the chat model stays off, because it would also send the chat model's settings, which include the endpoint address. A failed call is recorded by its exception type only, since a connection error message can name the endpoint. Tests with fake values prove all of this.
-- **Where.** `LANGSMITH_ENDPOINT` (default `https://api.smith.langchain.com`, the US region), `LANGSMITH_AGENT_ID` (default `zeekr-companion`) and `LANGSMITH_AGENT_ENVIRONMENT` (default `production`). Runs are sent to the agent address `lrn:agents/zeekr-companion/environments/production`, not to a project. `ADVISORY_TRACING_API_URL` is replaced by `LANGSMITH_ENDPOINT`. An endpoint that is not `https://`, or an agent id or environment that LangSmith would refuse, stops the API at start.
-- **Switch.** Unchanged: off unless `ADVISORY_TRACING_ENABLED=true` and `ADVISORY_TRACING_API_KEY` is set. `LANGSMITH_TRACING` is never set, so the library cannot start tracing on its own; without the switch every call runs with tracing forced off, and a test proves this with the three `LANGSMITH_*` variables set.
-- **Region.** The suggested EU region above is not used; the owner set the US endpoint. Traces with prompts and replies are kept for the plan's retention (base traces 14 days on the Developer plan, as read on 2026-10-29; not re-checked).
-- **Skills.** The seven LangSmith agent skills from `langchain-ai/langsmith-skills` (commit `dfe2f5d`, MIT) are copied into `.opencode/skills/` for the coding agent. They are not part of the app. The LangSmith CLI they mention is not installed (owner decision).
+- **Content.** Each model call becomes one trace run (`advisory_explanation`, type `llm`). It holds the system prompt, the user prompt (only the approved derived values from decision 7, built by `build_prompt`), the reply text, the model name and the token counts. Until now the client stripped all inputs, outputs and metadata, so only timing and status were sent; those hooks are removed. The limit above still holds: no notes, names, VIN, plate, certificate numbers, GPS, usernames or free text can reach the prompt, because `build_prompt` refuses any other field.
+- **Not sent.** The endpoint address (for example the proxy's), the model key and the trace key, and the host's runtime details (platform and library versions, `omit_traced_runtime_info`). The Anthropic SDK's own spans stay off, so nothing but the two spans built by the app is sent. A failed call is recorded by its exception type only, since a connection error message can name the endpoint. Tests with fake values prove all of this.
+- **Where.** Runs are sent to the agent address `zeekr-companion` / `production` at an endpoint set in the host environment, not to a project. An endpoint, agent id or environment the service would refuse stops the API at start.
+- **Switch.** Unchanged: off unless `ADVISORY_TRACING_ENABLED=true` and the tracing key is set. Without the switch every call runs with tracing forced off, and a test proves this.
+- **Skills.** Seven agent skills for the trace service were copied into `.opencode/skills/` for the coding agent. They were not part of the app and were removed on 2026-12-14.
 
 ## Owner approvals (2026-10-29)
 
@@ -113,7 +106,6 @@ With these approvals the model part of decision 7 is accepted for design. **No m
 ## Still needed from the owner before any model is called
 
 - The cap amount is **confirmed by the owner as USD 10.00 per month (2026-10-29)**. Still to do by the owner: set it in the Anthropic console and check that it is active before the key goes on the host.
-- LangSmith: choose the region and set a spend limit when creating the account, then create a key (host `infra/.env` only).
 - (Superseded by the approvals above, kept for the record) Written approval of the exact fields that may be sent, from the minimum list in decision 7.
 - Agreement that prompts and replies are logged on the host.
 - Whether the data region matters, as it did for Sentry.
@@ -122,11 +114,14 @@ With these approvals the model part of decision 7 is accepted for design. **No m
 
 The data model for snapshots and proposals, the API contract, the screens, the scheduling of checks, and the live provider. Each needs its own design step after acceptance.
 
-## Amendment (owner decision, 2026-12-14): trace to Lens instead of LangSmith
+## Amendment (owner decision, 2026-12-14): traces go to Lens
 
-The owner replaced LangSmith with Lens (standalone, OpenTelemetry) as the trace destination.
+The owner replaced the earlier hosted trace service with Lens (standalone, OpenTelemetry) as the trace destination.
 
-- **Settings.** `ADVISORY_TRACING_API_KEY` and `LANGSMITH_ENDPOINT`, `LANGSMITH_AGENT_ID`, `LANGSMITH_AGENT_ENVIRONMENT` are replaced by `LITELLM_TRACING_KEY`, `LENS_TRACES_ENDPOINT`, `ADVISORY_AGENT_NAME` (default `zeekr-companion`) and `ADVISORY_AGENT_ENVIRONMENT` (default `production`). The switch `ADVISORY_TRACING_ENABLED` is unchanged and tracing is still off by default. The key is a dedicated Lens tracing key, saved in the host `infra/.env` only.
-- **Content and limits unchanged.** Prompt (derived values only), reply, model name and token counts are sent; the model endpoint address, keys and host runtime details are not; a failure is sent by exception type only; LangChain's own tracing stays off.
-- **New dependencies (owner approved, pinned).** `opentelemetry-api`, `opentelemetry-sdk` and `opentelemetry-exporter-otlp-proto-http` 1.46.1. `langsmith` stays pinned only to keep LangChain's tracing off.
-- **Not done.** The LangSmith agent skills in `.opencode/skills/` are left as they are. The earlier LangSmith project and key are not touched; revoke the key in LangSmith if it is no longer needed.
+- **Settings.** The earlier key, endpoint, agent-id and environment settings are replaced by `LITELLM_TRACING_KEY`, `LENS_TRACES_ENDPOINT`, `ADVISORY_AGENT_NAME` (default `zeekr-companion`) and `ADVISORY_AGENT_ENVIRONMENT` (default `production`). The switch `ADVISORY_TRACING_ENABLED` is unchanged and tracing is still off by default. The key is a dedicated Lens tracing key, saved in the host `infra/.env` only.
+- **Content and limits unchanged.** Prompt (derived values only), reply, model name and token counts are sent; the model endpoint address, keys and host runtime details are not; a failure is sent by exception type only.
+- **No LangChain.** The model is called through the official `anthropic` SDK, so `langchain-anthropic`, `langchain-core` and the trace client that `langchain-core` requires are no longer installed. The SDK is built with `open_telemetry=False`, so its own spans are off and the endpoint address is not sent.
+- **New dependencies (owner approved, pinned).** `opentelemetry-api`, `opentelemetry-sdk` and `opentelemetry-exporter-otlp-proto-http` 1.46.1. The separate pin for the earlier trace client is removed.
+- **Skills removed.** The agent skills in `.opencode/skills/` for the earlier service are deleted.
+- **Owner to do.** Revoke the old key with the earlier trace provider if it is no longer needed.
+- **Dependency swap (owner approved 2026-12-14, pinned).** `langchain-anthropic==1.7.7` is replaced by `anthropic==2.20.0`. The `ReasoningModel` interface, the prompt, the reply rules and the audit rows are unchanged.

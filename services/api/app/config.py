@@ -11,7 +11,7 @@ from app.dburl import normalise_database_url
 
 _MIN_DISTINCT_CHARS = 12
 
-# The agent name rules LangSmith used (kept so the name stays stable), checked at start.
+# Rules for the agent name, checked at start instead of at the first call.
 _AGENT_ID = re.compile(r"[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?")
 AGENT_ENVIRONMENTS = ("local", "development", "staging", "production")
 
@@ -52,8 +52,8 @@ class Settings(BaseSettings):
     anthropic_api_key: SecretStr | None = None
     # Optional Anthropic-compatible endpoint (host `.env` only). Empty means api.anthropic.com.
     advisory_model_base_url: str | None = Field(default=None, max_length=200)
-    # Lens tracing replaces LangSmith (owner decision 2026-12-14). Off unless the switch is on and
-    # the dedicated Lens tracing key is set. The key authorises trace uploads only.
+    # Lens tracing (owner decision 2026-12-14). Off unless the switch is on and the dedicated Lens
+    # tracing key is set. The key authorises trace uploads only.
     advisory_tracing_enabled: bool = False
     litellm_tracing_key: SecretStr | None = None
     lens_traces_endpoint: str = Field(default="", max_length=200)

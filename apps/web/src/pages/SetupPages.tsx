@@ -93,7 +93,7 @@ const BUILT_WITH: [string, string][] = [
   ['Server', 'Python, FastAPI, SQLAlchemy'],
   ['Database', 'PostgreSQL'],
   ['Hosting', 'Docker Compose, Caddy'],
-  ['Optional', 'Sentry, LangChain with Anthropic (both off unless configured)'],
+  ['Optional', 'Sentry, Anthropic, Lens tracing (all off unless configured)'],
 ];
 
 export function AboutPage() {

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from typing import Any
 
 import pytest
@@ -12,7 +11,7 @@ from pydantic import SecretStr
 from app.cli import model_check
 from app.services.reasoning import AnthropicReasoningModel, Tracing, make_tracer_provider
 from tests.conftest import make_settings
-from tests.test_reasoning import GOOD, FakeChat
+from tests.test_reasoning import GOOD, FakeChat, sent_text
 
 
 def patch_settings(monkeypatch: pytest.MonkeyPatch, database_url: str, **over: Any) -> None:
@@ -68,7 +67,7 @@ def test_reports_the_outcome_and_never_the_key(
     monkeypatch.setattr(
         model_check,
         "build_reasoning_model",
-        lambda _s: AnthropicReasoningModel("k", "model-x", chat_factory=lambda: chat),
+        lambda _s: AnthropicReasoningModel("k", "model-x", client_factory=lambda: chat),
     )
     assert model_check.main() == code
     out = capsys.readouterr().out
@@ -76,8 +75,7 @@ def test_reports_the_outcome_and_never_the_key(
     assert "Tokens: in=12 out=7" in out
     assert "Tracing: off." in out
     assert "Trace sent" not in out
-    sent = json.dumps([[m.content for m in call] for call in chat.calls])
-    assert "km_to_limit: 1200" in sent
+    assert "km_to_limit: 1200" in sent_text(chat)
 
 
 def test_reports_tracing_on_and_never_the_endpoint(
@@ -105,7 +103,7 @@ def test_reports_tracing_on_and_never_the_endpoint(
         lambda _s: AnthropicReasoningModel(
             "k",
             "model-x",
-            chat_factory=lambda: chat,
+            client_factory=lambda: chat,
             tracing=Tracing(provider, "zeekr-companion", "production"),
         ),
     )
