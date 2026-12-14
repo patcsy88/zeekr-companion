@@ -6,10 +6,11 @@ import json
 from typing import Any
 
 import pytest
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from pydantic import SecretStr
 
 from app.cli import model_check
-from app.services.reasoning import AnthropicReasoningModel
+from app.services.reasoning import AnthropicReasoningModel, Tracing, make_tracer_provider
 from tests.conftest import make_settings
 from tests.test_reasoning import GOOD, FakeChat
 
@@ -93,17 +94,28 @@ def test_reports_tracing_on_and_never_the_endpoint(
         advisory_model_id="model-x",
         advisory_model_base_url="http://proxy.invalid:1",
         advisory_tracing_enabled=True,
-        advisory_tracing_api_key=SecretStr("lsv2_fake_key"),
+        litellm_tracing_key=SecretStr("lens_fake_key"),
+        lens_traces_endpoint="http://lens.invalid:4318/v1/traces",
     )
+    exporter = InMemorySpanExporter()
+    provider = make_tracer_provider(exporter, "zeekr-companion", "production", batch=False)
     monkeypatch.setattr(
         model_check,
         "build_reasoning_model",
-        lambda _s: AnthropicReasoningModel("k", "model-x", chat_factory=lambda: chat),
+        lambda _s: AnthropicReasoningModel(
+            "k",
+            "model-x",
+            chat_factory=lambda: chat,
+            tracing=Tracing(provider, "zeekr-companion", "production"),
+        ),
     )
     assert model_check.main() == 0
     out = capsys.readouterr().out
     assert "Tracing: on." in out
-    assert "Trace sent to LangSmith." in out
-    # The trace line names no address, key or proxy.
-    for secret in ("proxy.invalid", "lsv2_fake_key", "api.smith.langchain.com"):
-        assert secret not in out.split("Trace sent")[1]
+    assert "Trace flushed to Lens: yes." in out
+    root = next(s for s in exporter.get_finished_spans() if s.parent is None)
+    assert f"trace_id={format(root.context.trace_id, '032x')}" in out
+    assert format(root.context.span_id, "016x") in out
+    # The trace lines name no address, key or proxy.
+    for secret in ("proxy.invalid", "lens_fake_key", "lens.invalid"):
+        assert secret not in out.split("Trace flushed")[1]

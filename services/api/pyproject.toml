@@ -18,7 +18,13 @@ dependencies = [
     "sentry-sdk>=2.0",
     # ADR-008 step 4, pinned exactly (owner condition). Transitive packages resolve from these.
     "langchain-anthropic==1.7.7",
+    # Still used to keep LangChain's own tracing off (see reasoning.py); no traces go to LangSmith.
     "langsmith==0.14.16",
+    # Lens tracing replaces LangSmith as the trace destination (owner decision 2026-12-14), pinned
+    # exactly.
+    "opentelemetry-api==1.46.1",
+    "opentelemetry-sdk==1.46.1",
+    "opentelemetry-exporter-otlp-proto-http==1.46.1",
     # ADR-009 gate 2, pinned exactly. Not imported anywhere yet.
     "zeekr-ev-api==0.1.16",
     # ADR-013, owner-approved 2026-11-06, pinned exactly. Draws the setup QR in the terminal only.

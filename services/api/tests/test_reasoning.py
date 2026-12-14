@@ -6,8 +6,8 @@ import json
 from typing import Any
 
 import pytest
-import requests
 from fastapi.testclient import TestClient
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from pydantic import SecretStr
 from sqlalchemy import text
 
@@ -170,71 +170,63 @@ def test_empty_env_values_are_unset(database_url: str) -> None:
     s = make_settings(
         database_url,
         anthropic_api_key="",
-        advisory_tracing_api_key=" ",
+        litellm_tracing_key=" ",
     )
     assert s.anthropic_api_key is None
-    assert s.advisory_tracing_api_key is None
+    assert s.litellm_tracing_key is None
 
 
-class FakeSession(requests.Session):
-    """Catches what the LangSmith client would send. Nothing leaves the test."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.bodies: list[dict[str, Any]] = []
-
-    def request(self, method: Any, url: Any, *args: Any, **kwargs: Any) -> requests.Response:
-        body = kwargs.get("data") or kwargs.get("json")
-        if isinstance(body, bytes):
-            body = body.decode()
-        if isinstance(body, str):
-            self.bodies.append(json.loads(body))
-        reply = requests.Response()
-        reply.status_code = 200
-        reply._content = b"{}"
-        reply.url = str(url)
-        return reply
+FAKE_TRACING_KEY = "lens-FAKE-TRACING-KEY-0000"
 
 
-def traced_model(chat: FakeChat, session: FakeSession) -> AnthropicReasoningModel:
-    client = reasoning.make_langsmith_client(
-        "ls-FAKE-KEY-0000",
-        "https://api.smith.langchain.com",
-        auto_batch_tracing=False,
-        session=session,
+def traced_model(chat: Any) -> tuple[AnthropicReasoningModel, InMemorySpanExporter]:
+    """Spans are caught in memory. Nothing leaves the test."""
+    exporter = InMemorySpanExporter()
+    provider = reasoning.make_tracer_provider(
+        exporter, "zeekr-companion", "production", batch=False
     )
-    tracing = reasoning.Tracing(client, "zeekr-companion", "production")
-    return AnthropicReasoningModel("k", "model-x", tracing=tracing, chat_factory=lambda: chat)
+    tracing = reasoning.Tracing(provider, "zeekr-companion", "production")
+    model = AnthropicReasoningModel("k", "model-x", tracing=tracing, chat_factory=lambda: chat)
+    return model, exporter
 
 
-def test_langsmith_settings_default_to_the_owner_values(database_url: str) -> None:
+def test_tracing_settings_default_to_the_owner_values(database_url: str) -> None:
     s = make_settings(database_url)
-    assert s.langsmith_endpoint == "https://api.smith.langchain.com"
-    assert s.langsmith_agent_id == "zeekr-companion"
-    assert s.langsmith_agent_environment == "production"
+    assert s.lens_traces_endpoint == ""
+    assert s.advisory_agent_name == "zeekr-companion"
+    assert s.advisory_agent_environment == "production"
     s = make_settings(
         database_url,
-        langsmith_endpoint="https://eu.api.smith.langchain.com/",
-        langsmith_agent_environment="Local",
+        lens_traces_endpoint="http://lens.invalid:4318/v1/traces/",
+        advisory_agent_environment="Local",
     )
-    assert s.langsmith_endpoint == "https://eu.api.smith.langchain.com"
-    assert s.langsmith_agent_environment == "local"
+    assert s.lens_traces_endpoint == "http://lens.invalid:4318/v1/traces"
+    assert s.advisory_agent_environment == "local"
 
 
 @pytest.mark.parametrize(
     ("field", "value"),
     [
-        ("langsmith_endpoint", "http://api.smith.langchain.com"),
-        ("langsmith_agent_id", "Zeekr-Companion"),
-        ("langsmith_agent_id", "zeekr-"),
-        ("langsmith_agent_id", "1zeekr"),
-        ("langsmith_agent_environment", "prod"),
-        ("langsmith_agent_environment", ""),
+        ("lens_traces_endpoint", "lens.invalid:4318/v1/traces"),
+        ("advisory_agent_name", "Zeekr-Companion"),
+        ("advisory_agent_name", "zeekr-"),
+        ("advisory_agent_name", "1zeekr"),
+        ("advisory_agent_environment", "prod"),
+        ("advisory_agent_environment", ""),
     ],
 )
-def test_bad_langsmith_settings_stop_the_start(database_url: str, field: str, value: str) -> None:
+def test_bad_tracing_settings_stop_the_start(database_url: str, field: str, value: str) -> None:
     with pytest.raises(ValueError):
         make_settings(database_url, **{field: value})
+
+
+def test_tracing_on_without_an_endpoint_stops_the_start(database_url: str) -> None:
+    with pytest.raises(ValueError):
+        make_settings(
+            database_url,
+            advisory_tracing_enabled=True,
+            litellm_tracing_key=SecretStr(FAKE_TRACING_KEY),
+        )
 
 
 def test_tracing_needs_the_switch_and_the_key(database_url: str) -> None:
@@ -251,46 +243,61 @@ def test_tracing_needs_the_switch_and_the_key(database_url: str) -> None:
         make_settings(
             database_url,
             advisory_tracing_enabled=True,
-            advisory_tracing_api_key=SecretStr("ls-FAKE-KEY-0000"),
+            litellm_tracing_key=SecretStr(FAKE_TRACING_KEY),
+            lens_traces_endpoint="http://lens.invalid:4318/v1/traces",
             **on,
         )
     )
     assert isinstance(traced, AnthropicReasoningModel) and traced._tracing is not None
-    assert traced._tracing.agent_id == "zeekr-companion"
+    assert traced._tracing.agent_name == "zeekr-companion"
     assert traced._tracing.environment == "production"
-    assert traced._tracing.client.api_url == "https://api.smith.langchain.com"
 
 
-def test_a_trace_holds_the_prompt_and_reply_for_the_agent_address() -> None:
-    session = FakeSession()
+def test_the_exporter_sends_the_key_only_as_a_bearer_header() -> None:
+    exporter = reasoning.make_otlp_exporter("http://lens.invalid:4318/v1/traces", FAKE_TRACING_KEY)
+    assert exporter._endpoint == "http://lens.invalid:4318/v1/traces"
+    headers = exporter._client._headers
+    assert headers["authorization"] == f"Bearer {FAKE_TRACING_KEY}"
+    assert headers["content-type"] == "application/x-protobuf"
+
+
+def test_a_trace_holds_the_prompt_and_reply_under_the_agent_name() -> None:
     chat = FakeChat()
-    result = traced_model(chat, session).explain("date_vs_km_warranty", DATE_INPUTS)
+    model, exporter = traced_model(chat)
+    result = model.explain("date_vs_km_warranty", DATE_INPUTS)
     assert result.outcome == "ok" and len(chat.calls) == 1
-    assert len(session.bodies) == 2  # the run is opened, then closed
-    opened, closed = session.bodies
-    for body in session.bodies:
-        assert body["address"] == "lrn:agents/zeekr-companion/environments/production"
-        assert "project_name" not in body and "session_name" not in body
-    assert opened["name"] == "advisory_explanation" and opened["run_type"] == "llm"
-    assert opened["inputs"]["system"] == reasoning.SYSTEM_PROMPT
-    assert opened["inputs"]["user"] == build_prompt("date_vs_km_warranty", DATE_INPUTS)
-    assert closed["outputs"] == {"reply": GOOD}
-    assert closed["extra"]["metadata"]["usage_metadata"] == {"input_tokens": 12, "output_tokens": 7}
-    assert closed["extra"]["metadata"]["ls_model_name"] == "model-x"
+    spans = {s.name: s for s in exporter.get_finished_spans()}
+    root, call = spans["invoke_agent zeekr-companion"], spans["chat model-x"]
+    assert root.parent is None and call.parent.span_id == root.context.span_id
+    assert root.attributes["gen_ai.agent.name"] == "zeekr-companion"
+    assert root.attributes["gen_ai.operation.name"] == "invoke_agent"
+    assert call.attributes["gen_ai.request.model"] == "model-x"
+    assert call.attributes["gen_ai.usage.input_tokens"] == 12
+    assert call.attributes["gen_ai.usage.output_tokens"] == 7
+    sent_in = json.loads(call.attributes["gen_ai.input.messages"])
+    assert sent_in[0]["parts"][0]["content"] == build_prompt("date_vs_km_warranty", DATE_INPUTS)
+    assert json.loads(call.attributes["gen_ai.system_instructions"])[0]["content"] == (
+        reasoning.SYSTEM_PROMPT
+    )
+    sent_out = json.loads(call.attributes["gen_ai.output.messages"])
+    assert sent_out[0]["parts"][0]["content"] == GOOD
+    assert result.trace_id == format(root.context.trace_id, "032x")
+    assert set(result.span_ids) == {
+        format(root.context.span_id, "016x"),
+        format(call.context.span_id, "016x"),
+    }
+    assert model.flush() is True
 
 
 def test_a_trace_never_holds_the_endpoint_keys_or_host_details() -> None:
-    session = FakeSession()
-    client = reasoning.make_langsmith_client(
-        "ls-FAKE-KEY-0000",
-        "https://api.smith.langchain.com",
-        auto_batch_tracing=False,
-        session=session,
+    exporter = InMemorySpanExporter()
+    provider = reasoning.make_tracer_provider(
+        exporter, "zeekr-companion", "production", batch=False
     )
     model = AnthropicReasoningModel(
         "sk-FAKE-MODEL-KEY",
         "model-x",
-        tracing=reasoning.Tracing(client, "zeekr-companion", "production"),
+        tracing=reasoning.Tracing(provider, "zeekr-companion", "production"),
         base_url="http://proxy.invalid:1234",
     )
 
@@ -299,17 +306,21 @@ def test_a_trace_never_holds_the_endpoint_keys_or_host_details() -> None:
 
     model._chat = type("Chat", (), {"invoke": staticmethod(unreachable)})()
     result = model.explain("date_vs_km_warranty", DATE_INPUTS)
-    assert result.outcome == "error"
-    sent = json.dumps(session.bodies)
-    for secret in ("proxy.invalid", "1234", "sk-FAKE-MODEL-KEY", "ls-FAKE-KEY-0000"):
+    assert result.outcome == "error" and result.trace_id is not None
+    spans = exporter.get_finished_spans()
+    sent = json.dumps(
+        [[dict(s.attributes), s.status.description, [e.name for e in s.events]] for s in spans]
+        + [dict(spans[0].resource.attributes)]
+    )
+    for secret in ("proxy.invalid", "1234", "sk-FAKE-MODEL-KEY", FAKE_TRACING_KEY):
         assert secret not in sent
-    assert session.bodies[-1]["error"] == "ConnectionError"
-    for body in session.bodies:
-        assert "serialized" not in body or not body["serialized"]
-        assert "runtime" not in body.get("extra", {})
+    chat_span = next(s for s in spans if s.name.startswith("chat"))
+    assert chat_span.attributes["error.type"] == "ConnectionError"
+    assert not chat_span.events and chat_span.status.status_code.name == "ERROR"
+    assert set(spans[0].resource.attributes) == {"service.name", "deployment.environment.name"}
 
 
-def test_the_chat_model_itself_is_never_traced() -> None:
+def test_the_chat_model_itself_is_never_traced_by_langchain() -> None:
     seen: list[Any] = []
 
     class Chat(FakeChat):
@@ -319,15 +330,13 @@ def test_the_chat_model_itself_is_never_traced() -> None:
             seen.append(get_tracing_context().get("enabled"))
             return super().invoke(messages)
 
-    traced_model(Chat(), FakeSession()).explain("date_vs_km_warranty", DATE_INPUTS)
+    traced_model(Chat())[0].explain("date_vs_km_warranty", DATE_INPUTS)
     assert seen == [False]
 
 
-def test_tracing_is_off_unless_a_client_is_given(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Compose passes these to the container; on their own they must not start tracing.
-    monkeypatch.setenv("LANGSMITH_ENDPOINT", "https://api.smith.langchain.com")
-    monkeypatch.setenv("LANGSMITH_AGENT_ID", "zeekr-companion")
-    monkeypatch.setenv("LANGSMITH_AGENT_ENVIRONMENT", "production")
+def test_tracing_is_off_without_the_switch(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LENS_TRACES_ENDPOINT", "http://lens.invalid:4318/v1/traces")
+    monkeypatch.setenv("LITELLM_TRACING_KEY", FAKE_TRACING_KEY)
     seen: list[Any] = []
 
     class Chat(FakeChat):
@@ -337,8 +346,9 @@ def test_tracing_is_off_unless_a_client_is_given(monkeypatch: pytest.MonkeyPatch
             seen.append(get_tracing_context().get("enabled"))
             return super().invoke(messages)
 
-    model_with(Chat()).explain("date_vs_km_warranty", DATE_INPUTS)
+    result = model_with(Chat()).explain("date_vs_km_warranty", DATE_INPUTS)
     assert seen == [False]
+    assert result.trace_id is None and result.span_ids == ()
 
 
 def make_client_with_model(

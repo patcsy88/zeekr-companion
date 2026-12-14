@@ -59,12 +59,16 @@ class ModelResult:
     output_tokens: int | None
     outcome: Literal["ok", "error", "invalid_output"]
     explanation: Explanation | None
+    trace_id: str | None = None
+    span_ids: tuple[str, ...] = ()
 
 
 class ReasoningModel(Protocol):
     model_id: str
 
     def explain(self, condition: str, inputs: dict[str, int | str]) -> ModelResult: ...
+
+    def flush(self) -> bool: ...
 
 
 def build_prompt(condition: str, inputs: dict[str, int | str]) -> str:
@@ -114,18 +118,35 @@ def reply_text(content: Any) -> str:
     return ""
 
 
-def make_langsmith_client(api_key: str, api_url: str, **extra: Any) -> Any:
-    """Owner decision 2026-11-16: traces hold the prompt and the reply. The host's runtime details
-    (platform, versions) are left out."""
-    from langsmith import Client
+def make_otlp_exporter(endpoint: str, api_key: str) -> Any:
+    """OTLP/HTTP protobuf exporter for Lens. The key is sent only as the bearer header."""
+    from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
 
-    return Client(api_url=api_url, api_key=api_key, omit_traced_runtime_info=True, **extra)
+    return OTLPSpanExporter(endpoint=endpoint, headers={"Authorization": f"Bearer {api_key}"})
+
+
+def make_tracer_provider(
+    exporter: Any, agent_name: str, environment: str, *, batch: bool = True
+) -> Any:
+    """A private provider, so nothing else in the process is traced or exported. Owner decision
+    2026-11-16 still holds: traces hold the prompt and the reply, and no host runtime details.
+    `batch=False` exports each span as it ends (used by tests)."""
+    from opentelemetry.sdk.resources import Resource
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import BatchSpanProcessor, SimpleSpanProcessor
+
+    provider = TracerProvider(
+        resource=Resource({"service.name": agent_name, "deployment.environment.name": environment})
+    )
+    processor = BatchSpanProcessor(exporter) if batch else SimpleSpanProcessor(exporter)
+    provider.add_span_processor(processor)
+    return provider
 
 
 @dataclass(frozen=True)
 class Tracing:
-    client: Any
-    agent_id: str
+    provider: Any
+    agent_name: str
     environment: str
 
 
@@ -156,60 +177,105 @@ class AnthropicReasoningModel:
                 **extra,
             )
 
-    def _invoke(self, system: str, user: str) -> Any:
+    def _chat_invoke(self, system: str, user: str) -> Any:
         from langchain_core.messages import HumanMessage, SystemMessage
         from langsmith import tracing_context
 
-        messages = [SystemMessage(content=system), HumanMessage(content=user)]
-        if self._tracing is None:
-            with tracing_context(enabled=False):
-                return self._chat.invoke(messages)
-        return self._invoke_traced(messages, system, user, self._tracing)
+        # LangChain's own tracing stays off: it would send the chat model's settings, which
+        # include the endpoint address.
+        with tracing_context(enabled=False):
+            return self._chat.invoke([SystemMessage(content=system), HumanMessage(content=user)])
 
-    def _invoke_traced(self, messages: list[Any], system: str, user: str, t: Tracing) -> Any:
-        """One hand-built run per call. LangChain's own tracing stays off, because it would also
-        send the chat model's settings, which include the endpoint address. A failure is recorded
-        by its type only, since a connection error message can name the endpoint."""
-        from langsmith import agent_address, trace, tracing_context
+    def _invoke(
+        self, system: str, user: str
+    ) -> tuple[Any, Exception | None, tuple[str, tuple[str, ...]] | None]:
+        """The reply, the failure if any, and the trace and span IDs when tracing is on. A failure
+        is recorded by its type only, since a connection error message can name the endpoint."""
+        t = self._tracing
+        if t is None:
+            try:
+                return self._chat_invoke(system, user), None, None
+            except Exception as exc:
+                return None, exc, None
+        from opentelemetry.trace import Status, StatusCode
 
-        address = agent_address(t.agent_id, t.environment)
+        tracer = t.provider.get_tracer("zeekr-companion.advisory")
+        reply: Any = None
         failure: Exception | None = None
         with (
-            tracing_context(enabled=True, client=t.client, address=address),
-            trace(
-                "advisory_explanation",
-                run_type="llm",
-                inputs={"system": system, "user": user},
-                metadata={"ls_provider": "anthropic", "ls_model_name": self.model_id},
-                client=t.client,
-                address=address,
-            ) as run,
+            tracer.start_as_current_span(
+                f"invoke_agent {t.agent_name}",
+                attributes={
+                    "gen_ai.operation.name": "invoke_agent",
+                    "gen_ai.agent.name": t.agent_name,
+                },
+            ) as root,
+            tracer.start_as_current_span(
+                f"chat {self.model_id}",
+                attributes={
+                    "gen_ai.operation.name": "chat",
+                    "gen_ai.provider.name": "anthropic",
+                    "gen_ai.request.model": self.model_id,
+                    "gen_ai.system_instructions": json.dumps([{"type": "text", "content": system}]),
+                    "gen_ai.input.messages": json.dumps(
+                        [{"role": "user", "parts": [{"type": "text", "content": user}]}]
+                    ),
+                },
+                record_exception=False,
+                set_status_on_exception=False,
+            ) as chat,
         ):
             try:
-                with tracing_context(enabled=False):
-                    reply = self._chat.invoke(messages)
+                reply = self._chat_invoke(system, user)
             except Exception as exc:
                 failure = exc
-                run.end(error=type(exc).__name__)
+                name = type(exc).__name__
+                chat.set_attribute("error.type", name)
+                chat.set_status(Status(StatusCode.ERROR, name))
+                root.set_status(Status(StatusCode.ERROR, name))
             else:
-                usage = getattr(reply, "usage_metadata", None) or {}
-                run.end(
-                    outputs={"reply": reply_text(reply.content)},
-                    metadata={"usage_metadata": dict(usage)},
+                text = reply_text(reply.content)
+                chat.set_attribute(
+                    "gen_ai.output.messages",
+                    json.dumps(
+                        [
+                            {
+                                "role": "assistant",
+                                "parts": [{"type": "text", "content": text}],
+                                "finish_reason": "stop",
+                            }
+                        ]
+                    ),
                 )
-        if failure is not None:
-            raise failure
-        return reply
+                usage = getattr(reply, "usage_metadata", None) or {}
+                for key, attr in (
+                    ("input_tokens", "gen_ai.usage.input_tokens"),
+                    ("output_tokens", "gen_ai.usage.output_tokens"),
+                ):
+                    if isinstance(usage.get(key), int):
+                        chat.set_attribute(attr, usage[key])
+        root_ctx, chat_ctx = root.get_span_context(), chat.get_span_context()
+        ids = (
+            format(root_ctx.trace_id, "032x"),
+            (format(root_ctx.span_id, "016x"), format(chat_ctx.span_id, "016x")),
+        )
+        return reply, failure, ids
+
+    def flush(self) -> bool:
+        """Send any spans still queued. True when tracing is off or everything was sent."""
+        if self._tracing is None:
+            return True
+        return bool(self._tracing.provider.force_flush(timeout_millis=10_000))
 
     def explain(self, condition: str, inputs: dict[str, int | str]) -> ModelResult:
         user = build_prompt(condition, inputs)
         request_text = f"{SYSTEM_PROMPT}\n\n{user}"
         logger.info("advisory model request: %s", request_text)
-        try:
-            reply = self._invoke(SYSTEM_PROMPT, user)
-        except Exception as exc:
-            logger.warning("advisory model call failed: %s", type(exc).__name__)
-            return ModelResult(request_text, None, None, None, "error", None)
+        reply, failure, ids = self._invoke(SYSTEM_PROMPT, user)
+        trace_id, span_ids = (ids[0], ids[1]) if ids else (None, ())
+        if failure is not None:
+            logger.warning("advisory model call failed: %s", type(failure).__name__)
+            return ModelResult(request_text, None, None, None, "error", None, trace_id, span_ids)
         text = reply_text(reply.content)
         usage = getattr(reply, "usage_metadata", None) or {}
         tokens_in, tokens_out = usage.get("input_tokens"), usage.get("output_tokens")
@@ -222,6 +288,8 @@ class AnthropicReasoningModel:
             tokens_out if isinstance(tokens_out, int) else None,
             "ok" if parsed else "invalid_output",
             parsed,
+            trace_id,
+            span_ids,
         )
 
 
@@ -232,14 +300,18 @@ def build_reasoning_model(settings: Settings) -> ReasoningModel | None:
     if settings.anthropic_api_key is None or not settings.advisory_model_id:
         return None
     tracing = None
-    if settings.advisory_tracing_enabled and settings.advisory_tracing_api_key is not None:
+    if settings.advisory_tracing_enabled and settings.litellm_tracing_key is not None:
         tracing = Tracing(
-            make_langsmith_client(
-                settings.advisory_tracing_api_key.get_secret_value(),
-                settings.langsmith_endpoint,
+            make_tracer_provider(
+                make_otlp_exporter(
+                    settings.lens_traces_endpoint,
+                    settings.litellm_tracing_key.get_secret_value(),
+                ),
+                settings.advisory_agent_name,
+                settings.advisory_agent_environment,
             ),
-            settings.langsmith_agent_id,
-            settings.langsmith_agent_environment,
+            settings.advisory_agent_name,
+            settings.advisory_agent_environment,
         )
     return AnthropicReasoningModel(
         settings.anthropic_api_key.get_secret_value(),

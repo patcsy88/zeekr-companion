@@ -121,3 +121,12 @@ With these approvals the model part of decision 7 is accepted for design. **No m
 ## Not decided
 
 The data model for snapshots and proposals, the API contract, the screens, the scheduling of checks, and the live provider. Each needs its own design step after acceptance.
+
+## Amendment (owner decision, 2026-12-14): trace to Lens instead of LangSmith
+
+The owner replaced LangSmith with Lens (standalone, OpenTelemetry) as the trace destination.
+
+- **Settings.** `ADVISORY_TRACING_API_KEY` and `LANGSMITH_ENDPOINT`, `LANGSMITH_AGENT_ID`, `LANGSMITH_AGENT_ENVIRONMENT` are replaced by `LITELLM_TRACING_KEY`, `LENS_TRACES_ENDPOINT`, `ADVISORY_AGENT_NAME` (default `zeekr-companion`) and `ADVISORY_AGENT_ENVIRONMENT` (default `production`). The switch `ADVISORY_TRACING_ENABLED` is unchanged and tracing is still off by default. The key is a dedicated Lens tracing key, saved in the host `infra/.env` only.
+- **Content and limits unchanged.** Prompt (derived values only), reply, model name and token counts are sent; the model endpoint address, keys and host runtime details are not; a failure is sent by exception type only; LangChain's own tracing stays off.
+- **New dependencies (owner approved, pinned).** `opentelemetry-api`, `opentelemetry-sdk` and `opentelemetry-exporter-otlp-proto-http` 1.46.1. `langsmith` stays pinned only to keep LangChain's tracing off.
+- **Not done.** The LangSmith agent skills in `.opencode/skills/` are left as they are. The earlier LangSmith project and key are not touched; revoke the key in LangSmith if it is no longer needed.

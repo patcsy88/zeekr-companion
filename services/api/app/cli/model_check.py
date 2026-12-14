@@ -31,7 +31,7 @@ def sample_inputs(today: dt.date) -> dict[str, int | str]:
 
 def tracing_on(settings: Settings) -> bool:
     """True when a trace is sent for each call: the switch is on and the key is set."""
-    return settings.advisory_tracing_enabled and settings.advisory_tracing_api_key is not None
+    return settings.advisory_tracing_enabled and settings.litellm_tracing_key is not None
 
 
 def main() -> int:
@@ -48,6 +48,7 @@ def main() -> int:
     print(f"Model: {model.model_id}. Endpoint: {where}. Sending made-up numbers only.")
     print(f"Tracing: {'on' if traced else 'off'}.")
     result = model.explain(_CONDITION, sample_inputs(today_kl()))
+    flushed = model.flush()
     print(f"Outcome: {result.outcome}")
     print(f"Tokens: in={result.input_tokens} out={result.output_tokens}")
     if result.response_text is not None:
@@ -55,8 +56,10 @@ def main() -> int:
     if result.explanation is not None:
         print(f"Parsed urgency: {result.explanation.urgency}")
     if traced:
-        # The traced path sends one run per call, on success or failure. No address is printed.
-        print("Trace sent to LangSmith.")
+        # One trace per call, on success or failure. No address or key is printed.
+        print(f"Trace flushed to Lens: {'yes' if flushed else 'no'}.")
+        print(f"trace_id={result.trace_id}")
+        print(f"span_ids={','.join(result.span_ids)}")
     return 0 if result.outcome == "ok" else 1
 
 
