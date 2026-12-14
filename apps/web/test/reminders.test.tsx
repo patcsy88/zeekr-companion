@@ -180,7 +180,13 @@ describe('AC-10 / AC-13 / AC-14 / AC-19: create, edit, complete, reopen, delete'
     await waitFor(() => {
       expect(fake.reminders.get(id)?.completed_on).toBe(klToday());
     });
-    await user.click(await screen.findByRole('button', { name: 'Reopen' }));
+    // The button shows as soon as the completion is queued but stays disabled until that save has
+    // finished, so a click made before then does nothing.
+    const reopen = await screen.findByRole('button', { name: 'Reopen' });
+    await waitFor(() => {
+      expect(reopen).toBeEnabled();
+    });
+    await user.click(reopen);
     await waitFor(() => {
       expect(fake.reminders.get(id)?.completed_on).toBeNull();
     });

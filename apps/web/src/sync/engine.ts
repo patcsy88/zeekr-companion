@@ -445,9 +445,13 @@ export function startSyncTriggers(): () => void {
   };
 }
 
-/** Tests only: waits for every sync that is still running, so none outlives its test. */
+/**
+ * Tests only: waits for every sync and the flush that is still running, so none outlives its test.
+ * A save starts a flush on its own (not through syncAll); left running, its late cache and identity
+ * writes would land in the next test's database.
+ */
 export async function settleSyncForTests(): Promise<void> {
-  await Promise.allSettled([...runningSyncs]);
+  await Promise.allSettled([...runningSyncs, ...(inFlight ? [inFlight] : [])]);
 }
 
 export function resetSyncForTests(): void {
