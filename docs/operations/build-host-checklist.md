@@ -6,7 +6,7 @@ Commands come from `docs/testing/test-strategy.md`, `.github/workflows/trivy.yml
 
 ## State at the time of writing
 
-- Code: `main` at the commit that adds this file. The four commits before it (`d7250b2`, `96feff3`, `87a663a`, `5fc1e4d`) were rejected on push (see "Push" below).
+- Code: pushed to `origin/main` on 2026-12-14 (`af04325..3d964e1`), including `d7250b2`, `96feff3`, `87a663a`, `5fc1e4d` and the commit that adds this file. The first two push attempts were rejected for a missing `workflow` token scope; the third was accepted. Nothing was released or deployed.
 - Passed on the Alpine host with Python 3.14 and Node 26.15:
   - API: 2954 passed, 5 xfailed, coverage 96.48% (floor 95%); `ruff check`, `ruff format --check`, `mypy app` and `pip-audit` clean; `alembic upgrade head` twice (head `0024`).
   - Web: `lint`, `format:check`, `tsc --noEmit` and `build` clean; `test:coverage` passed 3 of 3 runs (881 passed, 7 expected fail; 88.9% statements, 83.7% branches, 85.9% functions, 91.8% lines); `npm audit --audit-level=high` passes (4 moderate build-time findings).
@@ -14,9 +14,11 @@ Commands come from `docs/testing/test-strategy.md`, `.github/workflows/trivy.yml
 - **Not run:** Playwright e2e, `gitleaks`, both Docker builds, `infra/smoke.sh`.
 - Not run on the target Python: the repo targets 3.12+ and the API image uses `python:3.13-slim`; the tests ran on 3.14.
 
-## 0. Push
+## 0. Push (done)
 
-The push of the four commits was rejected: the GitHub token has no `workflow` scope, and `.github/workflows/release-images.yml` changed (the Sentry build arguments were removed). Add the scope to the token, or push from a credential that has it. Then `git log origin/main..HEAD` should be empty.
+The first two attempts were rejected because the GitHub token had no `workflow` scope and `.github/workflows/release-images.yml` changed (the Sentry build arguments were removed). The third attempt was accepted, so the token now allows it. After a `git pull` on the build host, `git log origin/main..HEAD` should be empty.
+
+GitHub reported 2 moderate Dependabot findings on the default branch (`https://github.com/patcsy88/zeekr-companion/security/dependabot`). They were not looked at; they probably match the 4 moderate `npm audit` findings (`minimatch` through `workbox-build`), which is unconfirmed.
 
 ## 1. Tools on the build host
 
