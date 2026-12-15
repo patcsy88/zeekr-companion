@@ -18,7 +18,7 @@ Commands come from `docs/testing/test-strategy.md`, `.github/workflows/trivy.yml
 
 The first two attempts were rejected because the GitHub token had no `workflow` scope and `.github/workflows/release-images.yml` changed (the Sentry build arguments were removed). The third attempt was accepted, so the token now allows it. After a `git pull` on the build host, `git log origin/main..HEAD` should be empty.
 
-GitHub reported 2 moderate Dependabot findings on the default branch (`https://github.com/patcsy88/zeekr-companion/security/dependabot`). Read on 2026-12-15 through the GitHub API: alert 9 (`minimatch`, GHSA-c859-jr93-m5j4) and alert 11 (`glob`, GHSA-c6wh-w8c3-cv3g), both dev only. They are the same chain as the 4 moderate `npm audit` findings (`vite-plugin-pwa`, `workbox-build`, `glob`, `minimatch`). Fixed by an npm override (committed, not pushed), see `docs/third-party/web.md` (Overrides) and the 2026-12-15 entry in `docs/operations/deploy-plan.md`.
+GitHub reported 2 moderate Dependabot findings on the default branch (`https://github.com/patcsy88/zeekr-companion/security/dependabot`). Read on 2026-12-15 through the GitHub API: alert 9 (`minimatch`, GHSA-c859-jr93-m5j4) and alert 11 (`glob`, GHSA-c6wh-w8c3-cv3g), both dev only. They are the same chain as the 4 moderate `npm audit` findings (`vite-plugin-pwa`, `workbox-build`, `glob`, `minimatch`). Fixed by an npm override (`e367192`, pushed 2026-12-15; Dependabot marked both alerts `fixed` the same day), see `docs/third-party/web.md` (Overrides) and the 2026-12-15 entry in `docs/operations/deploy-plan.md`.
 
 ## 1. Tools on the build host
 
