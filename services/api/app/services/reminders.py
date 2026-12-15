@@ -198,6 +198,10 @@ class ReminderService:
     ) -> tuple[ServiceCompleteOut, bool]:
         """Record the service, complete the reminder and create the next one, all or nothing.
         Returns (result, created); a replay with identical content returns created False."""
+        # Read the odometer before taking the row lock. The read ends its own transaction with a
+        # rollback on this session, which would release a FOR UPDATE lock held at that point and let
+        # a second submit for the same reminder complete it again.
+        known = self._current_odometer()
         row = self._repo.lock(reminder_id)
         if row is None:
             self._repo.release()
@@ -215,7 +219,7 @@ class ReminderService:
         }
         try:
             next_values = self._next_values(row, data)
-            return self._complete_locked(row, data, record_values, next_values)
+            return self._complete_locked(row, data, record_values, next_values, known)
         except (InvalidInput, Conflict):
             self._repo.release()
             raise
@@ -248,6 +252,7 @@ class ReminderService:
         data: ServiceCompleteIn,
         record_values: dict[str, object],
         next_values: dict[str, object] | None,
+        known: CurrentOdometer | None,
     ) -> tuple[ServiceCompleteOut, bool]:
         record = self._repo.existing_in_tx(ServiceRecord, data.record_id)
         if record is not None:
@@ -265,7 +270,6 @@ class ReminderService:
                 "Request failed validation.",
                 [FieldIssue("body", "only a service reminder can be completed this way")],
             )
-        known = self._current_odometer()
         if known is not None and data.odometer < known.km:
             raise InvalidInput(
                 "Request failed validation.",
