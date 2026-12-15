@@ -5,6 +5,7 @@ import type {
   WarrantyCoverage,
   WarrantyTemplate,
 } from '../api/types';
+import { getSession } from '../auth/session';
 import { bumpEpoch, notifyData } from '../lib/events';
 import { klToday } from '../lib/dates';
 import { getCache, setCache } from '../storage/cache';
@@ -118,6 +119,7 @@ export async function readWarrantyTemplates(): Promise<{
 export async function refreshWarrantyTemplates(): Promise<void> {
   const list = await getWarrantyTemplates();
   await withCacheLock(async () => {
+    if (!getSession().signedIn) return; // signed out meanwhile: write nothing
     await setCache(TEMPLATES_KEY, { items: list.items });
     bumpEpoch();
   });

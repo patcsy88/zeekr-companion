@@ -7,7 +7,7 @@ import { getSession, setToken } from '../src/auth/session';
 import { getDb } from '../src/storage/db';
 import { setCache, setMeta } from '../src/storage/cache';
 import { enqueueCreate } from '../src/storage/queue';
-import { server } from './server';
+import { fake, server } from './server';
 
 // Unsent changes must stay unsent for these tests: the API is unreachable.
 const apiDown = () => server.use(http.post('*/api/v1/service-records', () => HttpResponse.error()));
@@ -154,6 +154,47 @@ describe('W2: sign out versus clear local data', () => {
     await new Promise((r) => setTimeout(r, 300));
     expect(await counts()).toEqual({ cache: 0, queue: 0, meta: 0 });
   });
+
+  // The two static template fetches run last in the sync and do not go through refreshGuarded.
+  const templateFetches: [label: string, path: string, items: () => unknown][] = [
+    ['reminder templates', '*/api/v1/reminder-templates', () => fake.templates],
+    ['warranty templates', '*/api/v1/warranty-templates', () => fake.warrantyTemplates],
+  ];
+  it.each(templateFetches)(
+    'a %s fetch still in flight when you sign out writes nothing back afterwards',
+    async (_label, path, items) => {
+      let release: () => void = () => undefined;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let held = false;
+      server.use(
+        http.get(path, async () => {
+          held = true;
+          await gate;
+          return HttpResponse.json({ items: items() });
+        }),
+      );
+      setToken('tok-test', 3600);
+      const user = userEvent.setup();
+      render(<App />);
+      await waitFor(() => {
+        expect(held).toBe(true);
+      });
+      await user.click(await screen.findByRole('button', { name: 'Sign out' }));
+      await user.click(
+        within(await screen.findByRole('alertdialog')).getByRole('button', {
+          name: 'Clear local data and sign out',
+        }),
+      );
+      await waitFor(() => {
+        expect(getSession().signedIn).toBe(false);
+      });
+      release();
+      await new Promise((r) => setTimeout(r, 300));
+      expect(await counts()).toEqual({ cache: 0, queue: 0, meta: 0 });
+    },
+  );
 
   it('with nothing unsent there is no data-loss warning', async () => {
     setToken('tok-test', 3600);

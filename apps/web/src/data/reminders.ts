@@ -1,5 +1,6 @@
 import { getReminderTemplates, listReminders } from '../api/endpoints';
 import type { CurrentOdometer, Reminder, ReminderTemplate } from '../api/types';
+import { getSession } from '../auth/session';
 import { bumpEpoch, notifyData } from '../lib/events';
 import { klToday } from '../lib/dates';
 import { getCache, setCache } from '../storage/cache';
@@ -103,6 +104,7 @@ export async function readTemplates(): Promise<{ loaded: boolean; items: Reminde
 export async function refreshTemplates(): Promise<void> {
   const list = await getReminderTemplates();
   await withCacheLock(async () => {
+    if (!getSession().signedIn) return; // signed out meanwhile: write nothing
     await setCache(TEMPLATES_KEY, { items: list.items });
     bumpEpoch();
   });
