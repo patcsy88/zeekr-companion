@@ -34,7 +34,7 @@ Run from the repository root.
 | Web end to end | `cd apps/web && npm run e2e` |
 | Web dependency audit | `cd apps/web && npm audit --audit-level=high` |
 | Shared types drift | Regenerate from the OpenAPI schema and fail on any diff |
-| Secret scan | `gitleaks detect --no-git --source . --redact` from the repo root (approved by the owner 2026-10-11; `brew install gitleaks`). Config: `.gitleaks.toml`, which allowlists only named test-only fixtures. Never scan `zeekr-private-docs`. Run with git history too once the first commit exists. |
+| Secret scan | `gitleaks detect --no-git --source . --redact` from the repo root (approved by the owner 2026-10-11; `brew install gitleaks`). Config: `.gitleaks.toml`, which allowlists only named test-only fixtures. Never scan `zeekr-private-docs`. Run with git history too once the first commit exists. On a host without the binary, run the image pinned by digest in `docs/third-party/containers-and-ci.md` (owner decision 2026-12-15). |
 
 Coverage floors (owner decision 2026-11-10, option B): each floor sits just below the measured baseline, so a drop fails the gate. Raise a floor when coverage rises; never lower one to get a pass. Coverage shows which code ran, not that it was checked well.
 

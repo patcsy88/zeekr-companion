@@ -42,8 +42,8 @@ npm run e2e
 
 Gate (`docs/testing/test-strategy.md`): from the repo root, `gitleaks detect --no-git --source . --redact`. It reads `.gitleaks.toml`. Never scan `zeekr-private-docs`.
 
-- Install: the doc names `brew install gitleaks` (Mac). For Ubuntu or Debian, the gitleaks README lists a binary on its releases page and the image `ghcr.io/gitleaks/gitleaks`. Neither is in this repo's docs.
-- The README marks `detect` as deprecated and hidden; the current commands are `gitleaks dir` and `gitleaks git`. Their flags were not checked here.
+- Install: the doc names `brew install gitleaks` (Mac). On Ubuntu or Debian, use the image pinned by digest in `docs/third-party/containers-and-ci.md` (owner decision 2026-12-15: do not install the binary natively). Its command was run on 2026-12-15 and printed `no leaks found`.
+- The README marks `detect` as deprecated and hidden; the current commands are `gitleaks dir` and `gitleaks git`. `detect --no-git --source . --redact` still runs in the pinned v8.30.1 image (2026-12-15). The flags of `dir` and `git` were not checked.
 - Also scan the git history. The strategy doc asks for it once a commit exists, and the repo now has more than 400 commits.
 - The local `infra/.env` is git-ignored. Do not copy it to the build host.
 
