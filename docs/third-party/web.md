@@ -60,3 +60,13 @@ Declared in `apps/web/package.json`; versions are from `apps/web/package-lock.js
 | axe-core                                 | MPL-2.0       | Accessibility checks in tests                                                  |
 | caniuse-lite                             | CC-BY-4.0     | Browser data used by build tools                                               |
 | @isaacs/nonrecursive-glob-match          | BlueOak-1.0.0 | Dev only; `minimatch` 11 needs it under `typescript-eslint` (added 2026-12-05) |
+| glob (under `workbox-build`)             | BlueOak-1.0.0 | Dev only; 15.0.5 by override, was 11.1.0 (see Overrides, added 2026-12-15)     |
+
+## Overrides
+
+`apps/web/package.json` has one npm override (added 2026-12-15): `workbox-build` uses `glob` `^15.0.5`.
+
+- Why: `workbox-build` 7.4.1 (the latest release) depends on `glob` `^11.0.1`. That gave two open Dependabot alerts, both dev only: GHSA-c6wh-w8c3-cv3g (`glob` up to 14.0.5) and GHSA-c859-jr93-m5j4 (`minimatch` 7.4.0 to 11.0.7, which `glob` 11 pulled in as 10.2.6).
+- Effect: `glob` 15.0.5 pulls `minimatch` 11.0.13 and `path-scurry` 4.1.2 (both BlueOak-1.0.0). `@isaacs/cliui`, `foreground-child`, `jackspeak`, `minipass`, `package-json-from-dist` and a nested `lru-cache` leave the tree. No new package is added. `glob` 15 needs Node 20 or newer.
+- Scope: only `workbox-build`. `eslint`, `eslint-plugin-jsx-a11y` and `filelist` keep their own `minimatch` 3.x and 5.x.
+- Remove it when a `workbox-build` release depends on `glob` 14.0.6 or newer, then run `npm audit`.
