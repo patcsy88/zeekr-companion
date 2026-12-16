@@ -16,7 +16,7 @@ All three, from the home wallbox's charging sessions:
 2. The server stores a charger **label** only, never the serial number.
 3. Cost is a **flat rate** the owner sets. The bill-based model in the earlier draft is not built.
 4. A **CSV parsing library** may be added. The package and version are named at build and need the licence read and an audit (see "CSV parser").
-5. **Requirements come first.** FR-13 and AC-109 to AC-124 are in `requirements.md` and were approved by the owner on 2026-12-16. The API contract is written next and needs the owner's approval before any code.
+5. **Requirements come first.** FR-13 and AC-109 to AC-124 are in `requirements.md` and were approved by the owner on 2026-12-16. The API contract is drafted in `docs/architecture/api-contracts.md` ("Home charger sessions, Phase A", 2026-12-16) and needs the owner's approval before any code.
 
 ## Evidence
 
@@ -80,7 +80,7 @@ The cost of charging a car is the bill with it minus the bill without it. That d
 
 ## Efficiency (km per kWh, proposed)
 
-- Computed between consecutive months' first sessions. For a calendar month (Asia/Kuala_Lumpur), kWh per 100 km at the wall = the energy of the sessions from that month's first session up to, not including, the next month's first session, divided by the odometer difference between those two sessions' anchors, times 100.
+- Computed between consecutive months' first sessions. For a calendar month (Asia/Kuala_Lumpur), kWh per 100 km at the wall = the energy of the sessions from that month's first session up to, not including, the first session of the next later month that has one (contract Q5, decided 2026-12-16), divided by the odometer difference between those two sessions' anchors, times 100.
 - Shown only when both anchors are known and the distance is above a minimum (**open**). The current, unfinished month shows "not enough odometer data".
 - Labelled as wall-side energy for recorded charging only. Public charges the owner entered with `energy_wh` are listed as a coverage note for the same span, not added in. **Open:** the exact coverage rule.
 - It is not comparable to the car's own consumption figure, because it includes charging losses.
@@ -98,7 +98,7 @@ A library is allowed. The browser needs quoted fields, embedded commas and line 
 
 Proposed: `papaparse`, pinned exactly like the other web dependencies. To confirm at build: the licence read from the installed package, the effect on the bundle, whether its types come from a separate package (a second dependency), and a clean `npm audit --audit-level=high`. The owner is told the exact name and version before it is added, and `docs/third-party/web.md` is updated in the same change.
 
-## Contract and data model (proposed, to be written into `api-contracts.md` after the owner approves the criteria)
+## Contract and data model (drafted in `api-contracts.md` on 2026-12-16, not approved)
 
 - Two new tables and their migration: `charge_session` and a small rate-history table. A fresh encrypted export before the deploy, as for any migration.
 - Endpoints (names proposed): a batch import that is idempotent, a list by month, a monthly summary, delete one and delete all, and get and set the rate. Bearer token, `snake_case`, client-generated UUIDs, the existing error shape and the 64 KiB limit apply, as in the existing contracts.
@@ -128,7 +128,7 @@ A receive-only OCPP 1.6J listener, only if monthly import is not enough. It woul
 
 - API: models, migration, schemas, repositories, service, router, tests; `api-contracts.md`; `architecture.md`; `requirements.md` (FR-13 and AC-109 to AC-124, approved); shared types regenerated and checked for drift.
 - Web: import page, sessions and summary pages, the rate form, a link on the Energy tab, tests; the CSV library.
-- Docs: `vehicle-integrations.md` (R5 and M21 name the wallbox as unknown; the owner has now named it and found the export), `docs/third-party/web.md` (the library), the deploy guide (the owner's export steps).
+- Docs: `vehicle-integrations.md` (updated 2026-12-16: R5 and M44 to M51 record the owner's wallbox, the ABB documents and the ChargerSync export), `docs/third-party/web.md` (the library), the deploy guide (the owner's export steps).
 
 ## Owner steps for an export
 
