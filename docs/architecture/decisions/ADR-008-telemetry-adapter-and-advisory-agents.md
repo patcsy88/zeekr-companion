@@ -123,5 +123,5 @@ The owner replaced the earlier hosted trace service with Lens (standalone, OpenT
 - **No LangChain.** The model is called through the official `anthropic` SDK, so `langchain-anthropic`, `langchain-core` and the trace client that `langchain-core` requires are no longer installed. The SDK is built with `open_telemetry=False`, so its own spans are off and the endpoint address is not sent.
 - **New dependencies (owner approved, pinned).** `opentelemetry-api`, `opentelemetry-sdk` and `opentelemetry-exporter-otlp-proto-http` 1.46.1. The separate pin for the earlier trace client is removed.
 - **Skills removed.** The agent skills in `.opencode/skills/` for the earlier service are deleted.
-- **Owner to do.** Revoke the old key with the earlier trace provider if it is no longer needed.
+- **Owner to do. Done 2026-12-16 (owner-reported in chat; nothing shown to the agent).** Revoke the old key with the earlier trace provider if it is no longer needed. The owner reports the old LangSmith key is revoked.
 - **Dependency swap (owner approved 2026-12-14, pinned).** `langchain-anthropic==1.7.7` is replaced by `anthropic==2.20.0`. The `ReasoningModel` interface, the prompt, the reply rules and the audit rows are unchanged.
