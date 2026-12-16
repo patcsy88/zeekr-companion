@@ -23,7 +23,7 @@ All three, from the home wallbox's charging sessions:
 - **The wallbox** is an ABB Terra AC W22-G5-R-C-V2-0 (owner-stated). ABB's product details (dated 2026-04-20) give: 22 kW, 3-phase, 32 A, Type 2 fixed 5 m cable, RFID, Wi-Fi, Ethernet, Bluetooth and 4G, protocol OCPP 1.6. `confirmed` against ABB documents for that designation. Whether the installed unit matches (firmware, variant) is `unverified`.
 - **OCPP:** the Open Charge Alliance certificate OCA.0016.1155.CS covers this designation on firmware V2.2.0 (OCPP 1.6 Core and Smart Charging passed; Advanced Security not tested). `confirmed` as a vendor claim. It is not used in Phase A.
 - **Connection (owner-reported 2026-12-16):** the charger is on Wi-Fi, and the charger and the app host can reach each other. `unverified` by the agent.
-- **ChargerSync export (owner-observed 2026-12-16):** the Statistics screen has an export button. The export is sent by email as a link. The link asks for the account email, the password and a captcha, then downloads a CSV. Excel and PDF are also offered. The CSV header, as pasted by the owner, is `Charger SN`, `Start Time`, `End Time`, `Energy`, `Duration`, `Cost`. Nothing else about the file has been seen: no data row, no unit, no time zone, no delimiter. Everything beyond the header is `unverified`.
+- **ChargerSync export (owner-observed 2026-12-16):** the Statistics screen has an export button. The export is sent by email as a link. The link asks for the account email, the password and a captcha, then downloads a CSV. Excel and PDF are also offered. The CSV header, as pasted by the owner, is `Charger SN`, `Start Time`, `End Time`, `Energy`, `Duration`, `Cost`. One data row was pasted on 2026-12-17 with the serial blanked: `11/12/2026 14:30`, `12/12/2026 7:18`, `87.424kWh`, `16h47min43s`, `41.50RM`, comma-separated with no quotes seen. The owner confirmed the times are Kuala Lumpur local time. The unit is written in the energy cell. Day-first order is the agent's reading: only then do the two times, 16 h 48 min apart, agree with the Duration of 16 h 47 min 43 s. The row was not compared with the statistics screen, and the paste does not show line endings or a byte order mark. Anything beyond this one row is `unverified`: padding of the day and month for 1 to 9, whether seconds ever appear, a file with several chargers, and whether other exports differ.
 - **ChargerSync price:** the app can hold one average price or three time-of-use periods, and its session cost is that price times the energy. `confirmed` from the ABB guides. The `Cost` column is therefore not a measured cost, and Phase A ignores it.
 - **Existing app facts** (read from the code):
   - `expense` has `energy_wh` (charging only, 1 to 1,000,000), `amount_minor` and `currency` (MYR).
@@ -50,10 +50,10 @@ The cost of charging a car is the bill with it minus the bill without it. That d
 - The browser parses the file and shows a preview: new sessions, sessions already imported, and rejected rows with the reason. Nothing is saved until the owner confirms.
 - The browser then sends the sessions in small JSON batches that stay under the 64 KiB body limit. The file itself is never uploaded.
 - The header must match exactly the six columns above. Any other header is refused with a clear message. The importer never guesses a layout.
-- Used columns: `Charger SN` (to check the file is the owner's charger), `Start Time`, `End Time`, `Energy`. `Duration` and `Cost` are ignored.
-- A row is rejected when a time is missing or unreadable, when end is before start, or when the energy is not a positive number within 1 to 1,000,000 Wh.
+- Used columns: `Charger SN` (to check the file is the owner's charger), `Start Time`, `End Time`, `Energy`. `Duration` is read only to check the two times (AC-112) and is never stored or sent. `Cost` is ignored.
+- A row is rejected when a time is missing or unreadable, when end is before start, when the energy is not a positive number within 1 to 1,000,000 Wh, or when the time from start to end differs from `Duration` by more than 60 seconds (owner decision 2026-12-17).
 - Re-importing an overlapping file is safe. A session already held (same charger label and start time) is skipped. A row with the same label and start time but a different energy is reported as changed and skipped, and the stored value is kept.
-- **Open:** the energy unit, the time zone, the time format, the delimiter, and whether start time is unique and keeps the same precision in every export. These need one data row and the same session as the app's statistics screen shows it.
+- **Decided from one real row (2026-12-17):** the delimiter is a comma, times are `D/M/YYYY H:mm` in Kuala Lumpur local time (owner-confirmed), and energy is `<number>kWh` with up to 3 decimals (AC-111, AC-112). **Still unverified:** whether start time keeps the same precision in every export. Times have no seconds, so a session's identity is its start minute. Two sessions of one charger starting in the same minute are not expected (inference).
 
 **Sessions table** (a new table, `charge_session`; fields proposed):
 
@@ -107,7 +107,7 @@ Proposed: `papaparse`, pinned exactly like the other web dependencies. To confir
 ## Risks
 
 - The CSV layout is controlled by the vendor and can change. Mitigation: exact header check and a clear refusal.
-- A wrong unit or time zone would import wrong numbers. Mitigation: build only after one data row is compared with the app's own screen; the preview shows the first rows in local time and kWh for the owner to check.
+- A wrong unit, time zone or date order would import wrong numbers. Mitigation: the format was read from one real row, the owner confirmed the zone, and the date order agrees with that row's own Duration. The preview shows the first rows in local time and kWh for the owner to check against ChargerSync. The Duration check (owner decision 2026-12-17) rejects a damaged row and a session that crosses midnight read in the wrong date order. Residual risk: a month-first file whose sessions all start and end on the same day, on days 12 or below, would import silently with swapped dates. A day above 12 is rejected under the other order, so a file covering a whole month shows the problem at once.
 - The export link asks for the owner's password. A look-alike link would be a phishing risk. Owner step: check the link's domain is the ABB ChargerSync one (under `chargedot.com`, `unverified` for the export email) before entering anything.
 - Charging times show when the owner is at home. They are stored only in the owner's database, never sent to the model, and covered by delete.
 - Wall-side energy is not battery energy, and partial coverage can mislead. Mitigation: labels and the coverage note.
@@ -138,7 +138,7 @@ A receive-only OCPP 1.6J listener, only if monthly import is not enough. It woul
 
 ## Open items before building
 
-- Energy unit, time zone, time format, delimiter and start-time uniqueness (needs one data row and the matching app screen). These block AC-111 and AC-112.
+- Decided 2026-12-17 from one real row: delimiter, time format, time zone and energy unit (AC-111, AC-112). Still unverified: start-time precision in every export.
 - Whether live readings are on and keeping history on the host (the odometer window is decided: 2 hours, readings during the session first).
 - Decided 2026-12-16: the minimum distance (300 km) and the coverage rule (report with a warning).
 - The first flat rate and its effective date. The owner enters them in the app, so this does not block the build.
