@@ -16,7 +16,7 @@ All three, from the home wallbox's charging sessions:
 2. The server stores a charger **label** only, never the serial number.
 3. Cost is a **flat rate** the owner sets. The bill-based model in the earlier draft is not built.
 4. A **CSV parsing library** may be added. The package and version are named at build and need the licence read and an audit (see "CSV parser").
-5. **Requirements come first.** FR-13 and AC-109 to AC-124 are in `requirements.md` and were approved by the owner on 2026-12-16. The API contract is drafted in `docs/architecture/api-contracts.md` ("Home charger sessions, Phase A", 2026-12-16) and needs the owner's approval before any code.
+5. **Requirements come first.** FR-13 and AC-109 to AC-124 are in `requirements.md` and were approved by the owner on 2026-12-16. The API contract is drafted in `docs/architecture/api-contracts.md` ("Home charger sessions, Phase A", 2026-12-16) and was approved by the owner on 2026-12-16, with only the CSV mapping still open (the owner answered the other open values the same day).
 
 ## Evidence
 
@@ -63,9 +63,9 @@ The cost of charging a car is the bill with it minus the bill without it. That d
 - The browser reads the serial from the file, shows its last four characters for the owner to confirm, and the server receives only the label (owner decision 2). A second charger would need a second label.
 - Sessions are **not** written into `expense`, so the flat-rate costs do not distort the advisory cost-drift check. An "Add as expense" action is left out of this phase.
 
-**Odometer at the session.** At import time the server looks for the nearest stored live reading with an odometer around the session start and stores that value on the session. It is stored because live readings are deleted after 12 months.
+**Odometer at the session.** At import time the server looks for a stored live reading with an odometer for the session (the rule is below) and stores that value on the session. It is stored because live readings are deleted after 12 months.
 
-- **Open:** how close the reading must be (a window in hours). If there is none, the field stays empty and the session cannot anchor an efficiency figure.
+- **Decided (owner, 2026-12-16):** a reading taken during the session is used first, because the car is plugged in and not driven (inference). Otherwise the nearest reading within 2 hours of the start is used. If there is none, the field stays empty and the session cannot anchor an efficiency figure.
 - **Open:** whether live readings are on for the host and keeping history. The code supports them; the host setting is not recorded in the repo.
 
 **Views.** The Energy tab gains a "Home charging" entry, which leads to the sessions list, the import screen and the rate. These pages are not new tabs (the six tabs of AC-107 stay). They are online only, like Advisory.
@@ -81,8 +81,8 @@ The cost of charging a car is the bill with it minus the bill without it. That d
 ## Efficiency (km per kWh, proposed)
 
 - Computed between consecutive months' first sessions. For a calendar month (Asia/Kuala_Lumpur), kWh per 100 km at the wall = the energy of the sessions from that month's first session up to, not including, the first session of the next later month that has one (contract Q5, decided 2026-12-16), divided by the odometer difference between those two sessions' anchors, times 100.
-- Shown only when both anchors are known and the distance is above a minimum (**open**). The current, unfinished month shows "not enough odometer data".
-- Labelled as wall-side energy for recorded charging only. Public charges the owner entered with `energy_wh` are listed as a coverage note for the same span, not added in. **Open:** the exact coverage rule.
+- Shown only when both anchors are known and the distance is at least 300 km (owner, 2026-12-16). The current, unfinished month shows "not enough odometer data".
+- Labelled as wall-side energy for recorded charging only. Public charges the owner entered with `energy_wh` are listed as a coverage note for the same span, not added in. **Decided (owner, 2026-12-16):** the figure is still shown, with a warning on the month when such public charges exist. A charge entered without `energy_wh` is not counted, so the note can understate.
 - It is not comparable to the car's own consumption figure, because it includes charging losses.
 - Month-long spans are used because the battery charge at the start and end of a short span differs. The app does not estimate battery capacity or use the state of charge to correct, because no battery capacity is confirmed in the repo.
 
@@ -98,7 +98,7 @@ A library is allowed. The browser needs quoted fields, embedded commas and line 
 
 Proposed: `papaparse`, pinned exactly like the other web dependencies. To confirm at build: the licence read from the installed package, the effect on the bundle, whether its types come from a separate package (a second dependency), and a clean `npm audit --audit-level=high`. The owner is told the exact name and version before it is added, and `docs/third-party/web.md` is updated in the same change.
 
-## Contract and data model (drafted in `api-contracts.md` on 2026-12-16, not approved)
+## Contract and data model (drafted in `api-contracts.md` on 2026-12-16, approved by the owner the same day with open items)
 
 - Two new tables and their migration: `charge_session` and a small rate-history table. A fresh encrypted export before the deploy, as for any migration.
 - Endpoints (names proposed): a batch import that is idempotent, a list by month, a monthly summary, delete one and delete all, and get and set the rate. Bearer token, `snake_case`, client-generated UUIDs, the existing error shape and the 64 KiB limit apply, as in the existing contracts.
@@ -139,7 +139,7 @@ A receive-only OCPP 1.6J listener, only if monthly import is not enough. It woul
 ## Open items before building
 
 - Energy unit, time zone, time format, delimiter and start-time uniqueness (needs one data row and the matching app screen). These block AC-111 and AC-112.
-- The odometer window, and whether live readings are on and keeping history on the host.
-- The efficiency coverage rule and the minimum distance.
+- Whether live readings are on and keeping history on the host (the odometer window is decided: 2 hours, readings during the session first).
+- Decided 2026-12-16: the minimum distance (300 km) and the coverage rule (report with a warning).
 - The first flat rate and its effective date. The owner enters them in the app, so this does not block the build.
 - The exact CSV library and version, confirmed at build.
