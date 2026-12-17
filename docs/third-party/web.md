@@ -27,13 +27,21 @@ The one CSV parser for the home charger import. Everything below was read from t
 - **Types:** the package ships none. No `@types/papaparse` is added, so this is the only new dependency. `apps/web/src/types/papaparse.d.ts` declares the one call the app makes, `parse(text, config)`.
 - **Use:** `apps/web/src/lib/chargerCsv.ts` only. It splits the text of the file into records, in the browser, with the comma delimiter fixed so the library never guesses one. No worker and no streaming are used, so the Content-Security-Policy is unchanged. The file is never uploaded.
 - **Size:** 19,025 bytes minified, 6,918 bytes gzipped (the `browser` build the bundler uses).
-- **Audit, `npm audit --audit-level=high`, 2026-12-17:** `papaparse` has no advisory. The run is not clean, because of two findings that are in the tree without this change (the lock file at the previous commit gives the same two): `vite` 8.3.4 (critical, GHSA-p4f5-76q4-ffq7, the development server; affects 8.3.0 up to 8.3.6) and `semver` 6.3.1 (moderate, GHSA-rfgr-cjwv-66j6, reached through `@babel/core` and `workbox-build`). Both are build-time only and neither was touched here.
+- **Audit, `npm audit --audit-level=high`, 2026-12-17:** `papaparse` has no advisory. When it was added, the run was not clean because of two findings already in the tree: `vite` 8.3.4 (critical, GHSA-p4f5-76q4-ffq7, the development server; affects 8.3.0 up to 8.3.6) and `semver` 6.3.1 (moderate, GHSA-rfgr-cjwv-66j6, reached through `@babel/core` and `workbox-build`).
+
+## vite 8.3.4 to 8.3.7 (2026-12-17, Dependabot alert 13)
+
+Owner approved the bump on 2026-12-17. `vite` 8.3.7 is the first release outside the range of GHSA-p4f5-76q4-ffq7 (critical, the development server, affects 8.3.0 up to 8.3.6). It stays in the 8.3 line and is pinned exactly (`npm install --save-exact vite@8.3.7`).
+
+- **Peers:** `@vitejs/plugin-react` 6.1.2 (`^8.0.0`), `@tailwindcss/vite` 4.3.5 (`^5.2.0 || ^6 || ^7 || ^8`), `vite-plugin-pwa` 2.0.0 (up to `^8.0.0`) and `vitest` 5.0.3 (`^6.4.0 || ^7.0.0 || ^8.0.0`) all accept 8.3.7. `npm ls vite` shows one copy, 8.3.7, deduplicated under all of them and `msw`.
+- **Lock file:** only transitive versions moved: `rolldown` 1.2.13 to 1.2.19 (with its `@rolldown/binding-*` and `@oxc-project/types` 0.153.0 to 0.156.0), `postcss` 8.5.29 to 8.5.35 and `source-map-js` 1.2.2 to 1.3.0. The lock file also gains optional WebAssembly fall-back packages (`@rolldown/binding-wasm32-wasi`, `@napi-rs/wasm-runtime`, `@emnapi/core`, `@emnapi/runtime`, `@tybys/wasm-util`, `tslib`), none installed on this machine's platform. `tslib` is licensed 0BSD; the rest are MIT.
+- **Audit, `npm audit --audit-level=high`, 2026-12-17 after the bump:** exit 0. The critical `vite` finding is gone. One moderate finding remains, `semver` 6.3.1 (GHSA-rfgr-cjwv-66j6), which the audit level does not fail on. Dependabot auto-dismissed its alert 14 on 2026-12-17.
 
 ## Build and test only
 
 | Component                   | Version | Licence    | Used for                                                |
 | --------------------------- | ------- | ---------- | ------------------------------------------------------- |
-| vite                        | 8.3.4   | MIT        | Dev server and build                                    |
+| vite                        | 8.3.7   | MIT        | Dev server and build                                    |
 | @vitejs/plugin-react        | 6.1.2   | MIT        | React in Vite                                           |
 | tailwindcss                 | 4.3.5   | MIT        | Styling                                                 |
 | @tailwindcss/vite           | 4.3.5   | MIT        | Tailwind in Vite                                        |
