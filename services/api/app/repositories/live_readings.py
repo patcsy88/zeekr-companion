@@ -39,6 +39,51 @@ class LiveReadingRepository:
             return None
         return row[0], row[1]
 
+    def odometer_anchor(
+        self, started_at: dt.datetime, ended_at: dt.datetime, window: dt.timedelta
+    ) -> int | None:
+        """The odometer for a charging session (FR-13, AC-117): that of the earliest stored reading
+        with an odometer from `started_at` to `ended_at` inclusive; otherwise that of the reading
+        nearest to `started_at` within `window` (inclusive), the earlier on a tie. None when there
+        is neither. Part of the caller's transaction: it does not end it."""
+        during = self._session.execute(
+            select(LiveReading.odometer_km)
+            .where(
+                LiveReading.odometer_km.is_not(None),
+                LiveReading.observed_at >= started_at,
+                LiveReading.observed_at <= ended_at,
+            )
+            .order_by(LiveReading.observed_at)
+            .limit(1)
+        ).first()
+        if during is not None:
+            return during[0]
+        before = self._session.execute(
+            select(LiveReading.odometer_km, LiveReading.observed_at)
+            .where(
+                LiveReading.odometer_km.is_not(None),
+                LiveReading.observed_at < started_at,
+                LiveReading.observed_at >= started_at - window,
+            )
+            .order_by(desc(LiveReading.observed_at))
+            .limit(1)
+        ).first()
+        after = self._session.execute(
+            select(LiveReading.odometer_km, LiveReading.observed_at)
+            .where(
+                LiveReading.odometer_km.is_not(None),
+                LiveReading.observed_at > ended_at,
+                LiveReading.observed_at <= started_at + window,
+            )
+            .order_by(LiveReading.observed_at)
+            .limit(1)
+        ).first()
+        if before is None:
+            return None if after is None else after[0]
+        if after is None or started_at - before[1] <= after[1] - started_at:
+            return before[0]
+        return after[0]
+
     def store(self, values: dict[str, Any], keep_after: dt.datetime) -> bool:
         """Insert unless a row with the same `observed_at` exists. When a row is stored, rows with
         `observed_at` before `keep_after` are deleted in the same transaction."""

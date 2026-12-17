@@ -29,6 +29,9 @@ BAD_REQUEST = {400: _err("validation_error: body or parameters failed validation
 UNAUTHENTICATED = {401: _err("unauthenticated: missing or invalid token")}
 NOT_FOUND = {404: _err("not_found: resource does not exist")}
 CONFLICT = {409: _err("conflict: same id with different content")}
+CONFLICT_RATE = {
+    409: _err("conflict: same id with different content, or a rate already starts on that date")
+}
 RATE_LIMITED = {
     429: _err(
         "rate_limited: too many failed login attempts (hard lockout, even with the right password)",

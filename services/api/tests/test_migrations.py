@@ -34,7 +34,7 @@ def test_ac2_migrations_apply_and_rerun_cleanly(fresh_database_url: str) -> None
         with engine.connect() as conn:
             assert conn.execute(text("SELECT count(*) FROM alembic_version")).scalar_one() == 1
             assert (
-                conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0024"
+                conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0025"
             )
     finally:
         engine.dispose()
@@ -1092,3 +1092,132 @@ def test_0023_rule_message_accepts_matched_values_and_downgrade_resets_it(
     finally:
         os.environ.pop("DATABASE_URL", None)
     run_migrations(fresh_database_url)
+
+
+def test_0025_charge_session_and_rate_checks_unique_index_and_downgrade(
+    fresh_database_url: str,
+) -> None:
+    import os
+
+    from alembic import command
+    from alembic.config import Config
+    from sqlalchemy.exc import DataError, IntegrityError
+
+    from tests.conftest import API_ROOT
+
+    start = dt.datetime(2026, 12, 16, 13, 30, tzinfo=dt.UTC)
+
+    def session_row(conn: Any, **over: Any) -> None:
+        values: dict[str, Any] = {
+            "id": uuid.uuid4(),
+            "l": "Home",
+            "s": start,
+            "wh": 12345,
+            "km": 15230,
+        }
+        values.update(over)
+        values.setdefault("e", values["s"] + dt.timedelta(hours=1))
+        conn.execute(
+            text(
+                "INSERT INTO charge_session (id, charger_label, started_at, ended_at, energy_wh, "
+                "odometer_km_at_start) VALUES (:id, :l, :s, :e, :wh, :km)"
+            ),
+            values,
+        )
+
+    def rate_row(conn: Any, **over: Any) -> None:
+        values: dict[str, Any] = {
+            "id": uuid.uuid4(),
+            "d": dt.date(2026, 12, 1),
+            "r": 3000,
+        }
+        values.update(over)
+        conn.execute(
+            text(
+                "INSERT INTO charging_rate (id, effective_from, rate_centisen_per_kwh) "
+                "VALUES (:id, :d, :r)"
+            ),
+            values,
+        )
+
+    run_migrations(fresh_database_url)
+    engine = create_engine(fresh_database_url)
+    with engine.begin() as conn:
+        session_row(conn)
+        session_row(conn, l="Garage")  # the same start under another label is another session
+        session_row(conn, s=start + dt.timedelta(days=1), e=start + dt.timedelta(days=1), km=None)
+        session_row(conn, s=start + dt.timedelta(days=2), wh=1, km=0)
+        session_row(conn, s=start + dt.timedelta(days=3), wh=1_000_000, km=10_000_000)
+        rate_row(conn)
+        rate_row(conn, d=dt.date(2000, 1, 1), r=1)
+        rate_row(conn, d=dt.date(2027, 1, 1), r=100_000)
+    bad_sessions: list[dict[str, Any]] = [
+        {"wh": 0},
+        {"wh": 1_000_001},
+        {"e": start - dt.timedelta(seconds=1)},  # ends before it starts
+        {"s": dt.datetime(1999, 12, 31, 23, 59, tzinfo=dt.UTC), "e": start},
+        {"km": -1},
+        {"km": 10_000_001},
+        {"wh": None},
+        {"l": None},
+        {},  # the same label and start again
+    ]
+    for over in bad_sessions:
+        with pytest.raises(IntegrityError), engine.begin() as conn:
+            session_row(conn, **over)
+    with pytest.raises(DataError), engine.begin() as conn:
+        session_row(conn, l="x" * 41, s=start + dt.timedelta(days=9))
+    bad_rates: list[dict[str, Any]] = [
+        {"d": dt.date(2026, 12, 2), "r": 0},
+        {"d": dt.date(2026, 12, 2), "r": 100_001},
+        {"d": dt.date(1999, 12, 31)},
+        {},  # a second rate on the same date
+    ]
+    for over in bad_rates:
+        with pytest.raises(IntegrityError), engine.begin() as conn:
+            rate_row(conn, **over)
+    insp = inspect(engine)
+    assert {c["name"] for c in insp.get_columns("charge_session")} == {
+        "id",
+        "charger_label",
+        "started_at",
+        "ended_at",
+        "energy_wh",
+        "odometer_km_at_start",
+        "created_at",
+    }
+    assert {c["name"] for c in insp.get_columns("charging_rate")} == {
+        "id",
+        "effective_from",
+        "rate_centisen_per_kwh",
+        "created_at",
+    }
+    assert "ix_charge_session_history" in {i["name"] for i in insp.get_indexes("charge_session")}
+    unique = {u["name"]: u["column_names"] for u in insp.get_unique_constraints("charge_session")}
+    assert unique == {"uq_charge_session_charger_label_started_at": ["charger_label", "started_at"]}
+    assert "uq_charging_rate_effective_from" in {
+        u["name"] for u in insp.get_unique_constraints("charging_rate")
+    }
+    engine.dispose()
+
+    cfg = Config(str(API_ROOT / "alembic.ini"))
+    cfg.set_main_option("script_location", str(API_ROOT / "alembic"))
+    os.environ["DATABASE_URL"] = fresh_database_url
+    try:
+        command.downgrade(cfg, "0024")
+        engine = create_engine(fresh_database_url)
+        tables = set(inspect(engine).get_table_names())
+        assert not {"charge_session", "charging_rate"} & tables
+        assert "owner_mfa" in tables
+        with engine.connect() as conn:
+            assert (
+                conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0024"
+            )
+        engine.dispose()
+    finally:
+        os.environ.pop("DATABASE_URL", None)
+    run_migrations(fresh_database_url)
+    run_migrations(fresh_database_url)
+    engine = create_engine(fresh_database_url)
+    assert {"charge_session", "charging_rate"} <= set(inspect(engine).get_table_names())
+    engine.dispose()

@@ -13,11 +13,12 @@ from pydantic import (
     BeforeValidator,
     ConfigDict,
     Field,
+    ValidationInfo,
     field_validator,
     model_validator,
 )
 
-from app.clock import today_kl
+from app.clock import now_utc, today_kl
 from app.security import normalise_username
 
 # Sanity bounds so out-of-range numbers are a 400 rather than a database error.
@@ -1373,3 +1374,177 @@ class NotificationRuleOptionsOut(BaseModel):
     match: list[RuleOptionOut]
     limits: RuleLimitsOut
     push_ready: bool
+
+
+# --- Home charger sessions, Phase A (FR-13, approved by the owner 2026-12-16) -----------------
+
+MAX_CHARGE_SESSIONS = 20_000
+MAX_CHARGING_RATES = 200
+MAX_IMPORT_SESSIONS = 200
+MAX_CHARGER_LABEL = 40
+MIN_SESSION_TIME = dt.datetime(2000, 1, 1, tzinfo=dt.UTC)
+SESSION_FUTURE_GRACE = dt.timedelta(minutes=5)
+MIN_RATE_DATE = dt.date(2000, 1, 1)
+MAX_RATE_CENTISEN = 100_000
+MIN_REPORT_YEAR = 2000
+MAX_REPORT_YEAR = 2200
+_UTC_TIME_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,6})?Z")
+_YEAR_MONTH_RE = re.compile(r"([0-9]{4})-(0[1-9]|1[0-2])")
+
+# Hundredths of a sen per kWh: 3,000 is 30.00 sen, 100,000 is RM 10.00.
+RateCentisen = Annotated[int, Field(strict=True, ge=1, le=MAX_RATE_CENTISEN)]
+
+
+def _utc_string_only(value: Any) -> Any:
+    """A JSON number is not a time (pydantic would read an int as a Unix timestamp), and so is a
+    zone other than Z or a padded string."""
+    if not isinstance(value, str) or not _UTC_TIME_RE.fullmatch(value):
+        raise ValueError("must be an ISO 8601 UTC time ending in Z, like 2026-12-16T13:30:00Z")
+    return value
+
+
+def _session_time_in_range(value: dt.datetime) -> dt.datetime:
+    if value < MIN_SESSION_TIME:
+        raise ValueError("must be on or after 2000-01-01T00:00:00Z")
+    if value > now_utc() + SESSION_FUTURE_GRACE:
+        raise ValueError("must not be more than 5 minutes in the future")
+    return value
+
+
+SessionTime = Annotated[
+    dt.datetime, BeforeValidator(_utc_string_only), AfterValidator(_session_time_in_range)
+]
+
+
+def _rate_date(value: dt.date) -> dt.date:
+    if value < MIN_RATE_DATE:
+        raise ValueError("must be on or after 2000-01-01")
+    return value
+
+
+RateDate = Annotated[StrictDate, AfterValidator(_rate_date)]
+
+
+def _year_month(value: str) -> str:
+    match = _YEAR_MONTH_RE.fullmatch(value)
+    if match is None or not MIN_REPORT_YEAR <= int(match[1]) <= MAX_REPORT_YEAR:
+        raise ValueError("must be a month in YYYY-MM format, from 2000-01 to 2200-12")
+    return value
+
+
+# An Asia/Kuala_Lumpur calendar month, as `YYYY-MM`.
+YearMonth = Annotated[str, AfterValidator(_year_month)]
+
+
+class ChargeSessionImportRow(_Input):
+    """One session of an import. Exactly these three keys: no serial number, cost or duration."""
+
+    started_at: SessionTime
+    ended_at: SessionTime
+    energy_wh: EnergyWh
+
+    @field_validator("ended_at", mode="after")
+    @classmethod
+    def _not_before_start(cls, value: dt.datetime, info: ValidationInfo) -> dt.datetime:
+        started_at = info.data.get("started_at")
+        if started_at is not None and value < started_at:
+            raise ValueError("must not be before started_at")
+        return value
+
+
+class ChargeSessionImport(_Input):
+    charger_label: Annotated[str, Field(strict=True, min_length=1, max_length=MAX_CHARGER_LABEL)]
+    sessions: Annotated[
+        list[ChargeSessionImportRow], Field(min_length=1, max_length=MAX_IMPORT_SESSIONS)
+    ]
+
+
+class ChargeSessionOut(BaseModel):
+    id: uuid.UUID
+    charger_label: str
+    started_at: UtcDateTime
+    ended_at: UtcDateTime
+    energy_wh: int
+    odometer_km_at_start: int | None
+    # Both computed on every read from the rate in force on the Kuala Lumpur date of the start,
+    # never stored. Null when no rate is in force.
+    rate_centisen_per_kwh: int | None
+    estimated_cost_minor: int | None
+    created_at: UtcDateTime
+
+
+class ChargeSessionPage(BaseModel):
+    items: list[ChargeSessionOut]
+    next_cursor: str | None
+
+
+class ChargeSessionChanged(BaseModel):
+    """A session already stored with the same charger label and start time but other values. It
+    is reported and not written: the stored values are kept."""
+
+    started_at: UtcDateTime
+    stored_ended_at: UtcDateTime
+    received_ended_at: UtcDateTime
+    stored_energy_wh: int
+    received_energy_wh: int
+
+
+class ChargeSessionImportResult(BaseModel):
+    created: int
+    unchanged: int
+    changed: list[ChargeSessionChanged]
+    without_odometer: int
+
+
+class ChargeSessionDeleted(BaseModel):
+    deleted: int
+
+
+class ChargeSessionCoverage(BaseModel):
+    """Charging expenses with an energy figure in the month's span. Reported, not added in."""
+
+    charging_expenses: int
+    charging_expenses_energy_wh: int
+
+
+class ChargeSessionEfficiency(BaseModel):
+    """Wall-side Wh per 100 km for recorded charging. The other fields are null unless `status`
+    is `ok`."""
+
+    status: Literal["ok", "not_enough_odometer_data"]
+    wh_per_100_km: int | None
+    distance_km: int | None
+    energy_wh: int | None
+    coverage: ChargeSessionCoverage | None
+
+
+class ChargeSessionMonth(BaseModel):
+    month: str
+    sessions: int
+    energy_wh: int
+    # The sum of the rounded costs of the sessions that have a rate in force. Null when none has.
+    estimated_cost_minor: int | None
+    uncosted_sessions: int
+    efficiency: ChargeSessionEfficiency
+
+
+class ChargeSessionSummary(BaseModel):
+    currency: Literal["MYR"]
+    months: list[ChargeSessionMonth]
+
+
+class ChargingRateCreate(_Input):
+    id: uuid.UUID
+    effective_from: RateDate
+    rate_centisen_per_kwh: RateCentisen
+
+
+class ChargingRateOut(_Output):
+    id: uuid.UUID
+    effective_from: dt.date
+    rate_centisen_per_kwh: int
+    created_at: UtcDateTime
+
+
+class ChargingRateList(BaseModel):
+    items: list[ChargingRateOut]

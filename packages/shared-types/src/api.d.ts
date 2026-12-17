@@ -115,6 +115,110 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/charge-sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Charge Sessions */
+        get: operations["list_charge_sessions_api_v1_charge_sessions_get"];
+        put?: never;
+        post?: never;
+        /** Delete All Charge Sessions */
+        delete: operations["delete_all_charge_sessions_api_v1_charge_sessions_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/charge-sessions/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Import Charge Sessions */
+        post: operations["import_charge_sessions_api_v1_charge_sessions_import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/charge-sessions/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Charge Session Summary */
+        get: operations["charge_session_summary_api_v1_charge_sessions_summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/charge-sessions/{session_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Charge Session */
+        delete: operations["delete_charge_session_api_v1_charge_sessions__session_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/charging-rates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Charging Rates */
+        get: operations["list_charging_rates_api_v1_charging_rates_get"];
+        put?: never;
+        /** Create Charging Rate */
+        post: operations["create_charging_rate_api_v1_charging_rates_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/charging-rates/{rate_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Charging Rate */
+        delete: operations["delete_charging_rate_api_v1_charging_rates__rate_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/expenses": {
         parameters: {
             query?: never;
@@ -1018,6 +1122,206 @@ export interface components {
              * @enum {string}
              */
             field: "central_locking";
+        };
+        /**
+         * ChargeSessionChanged
+         * @description A session already stored with the same charger label and start time but other values. It
+         *     is reported and not written: the stored values are kept.
+         */
+        ChargeSessionChanged: {
+            /**
+             * Received Ended At
+             * Format: date-time
+             */
+            received_ended_at: string;
+            /** Received Energy Wh */
+            received_energy_wh: number;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /**
+             * Stored Ended At
+             * Format: date-time
+             */
+            stored_ended_at: string;
+            /** Stored Energy Wh */
+            stored_energy_wh: number;
+        };
+        /**
+         * ChargeSessionCoverage
+         * @description Charging expenses with an energy figure in the month's span. Reported, not added in.
+         */
+        ChargeSessionCoverage: {
+            /** Charging Expenses */
+            charging_expenses: number;
+            /** Charging Expenses Energy Wh */
+            charging_expenses_energy_wh: number;
+        };
+        /** ChargeSessionDeleted */
+        ChargeSessionDeleted: {
+            /** Deleted */
+            deleted: number;
+        };
+        /**
+         * ChargeSessionEfficiency
+         * @description Wall-side Wh per 100 km for recorded charging. The other fields are null unless `status`
+         *     is `ok`.
+         */
+        ChargeSessionEfficiency: {
+            coverage: components["schemas"]["ChargeSessionCoverage"] | null;
+            /** Distance Km */
+            distance_km: number | null;
+            /** Energy Wh */
+            energy_wh: number | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "not_enough_odometer_data";
+            /** Wh Per 100 Km */
+            wh_per_100_km: number | null;
+        };
+        /** ChargeSessionImport */
+        ChargeSessionImport: {
+            /** Charger Label */
+            charger_label: string;
+            /** Sessions */
+            sessions: components["schemas"]["ChargeSessionImportRow"][];
+        };
+        /** ChargeSessionImportResult */
+        ChargeSessionImportResult: {
+            /** Changed */
+            changed: components["schemas"]["ChargeSessionChanged"][];
+            /** Created */
+            created: number;
+            /** Unchanged */
+            unchanged: number;
+            /** Without Odometer */
+            without_odometer: number;
+        };
+        /**
+         * ChargeSessionImportRow
+         * @description One session of an import. Exactly these three keys: no serial number, cost or duration.
+         */
+        ChargeSessionImportRow: {
+            /**
+             * Ended At
+             * Format: date-time
+             */
+            ended_at: string;
+            /** Energy Wh */
+            energy_wh: number;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+        };
+        /** ChargeSessionMonth */
+        ChargeSessionMonth: {
+            efficiency: components["schemas"]["ChargeSessionEfficiency"];
+            /** Energy Wh */
+            energy_wh: number;
+            /** Estimated Cost Minor */
+            estimated_cost_minor: number | null;
+            /** Month */
+            month: string;
+            /** Sessions */
+            sessions: number;
+            /** Uncosted Sessions */
+            uncosted_sessions: number;
+        };
+        /** ChargeSessionOut */
+        ChargeSessionOut: {
+            /** Charger Label */
+            charger_label: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Ended At
+             * Format: date-time
+             */
+            ended_at: string;
+            /** Energy Wh */
+            energy_wh: number;
+            /** Estimated Cost Minor */
+            estimated_cost_minor: number | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Odometer Km At Start */
+            odometer_km_at_start: number | null;
+            /** Rate Centisen Per Kwh */
+            rate_centisen_per_kwh: number | null;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+        };
+        /** ChargeSessionPage */
+        ChargeSessionPage: {
+            /** Items */
+            items: components["schemas"]["ChargeSessionOut"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+        };
+        /** ChargeSessionSummary */
+        ChargeSessionSummary: {
+            /**
+             * Currency
+             * @constant
+             */
+            currency: "MYR";
+            /** Months */
+            months: components["schemas"]["ChargeSessionMonth"][];
+        };
+        /** ChargingRateCreate */
+        ChargingRateCreate: {
+            /**
+             * Effective From
+             * Format: date
+             */
+            effective_from: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Rate Centisen Per Kwh */
+            rate_centisen_per_kwh: number;
+        };
+        /** ChargingRateList */
+        ChargingRateList: {
+            /** Items */
+            items: components["schemas"]["ChargingRateOut"][];
+        };
+        /** ChargingRateOut */
+        ChargingRateOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Effective From
+             * Format: date
+             */
+            effective_from: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Rate Centisen Per Kwh */
+            rate_centisen_per_kwh: number;
         };
         /** CommandLogItem */
         CommandLogItem: {
@@ -2936,6 +3240,430 @@ export interface operations {
                 headers: {
                     /** @description Seconds until another attempt is allowed */
                     "Retry-After": number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description internal_error: unexpected server error; details is empty */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_charge_sessions_api_v1_charge_sessions_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string | null;
+                /** @description An Asia/Kuala_Lumpur calendar month, YYYY-MM, from 2000-01 to 2200-12 */
+                month?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChargeSessionPage"];
+                };
+            };
+            /** @description validation_error: body or parameters failed validation */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauthenticated: missing or invalid token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description internal_error: unexpected server error; details is empty */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    delete_all_charge_sessions_api_v1_charge_sessions_delete: {
+        parameters: {
+            query: {
+                /** @description Must be `delete_all`, to confirm */
+                confirm: "delete_all";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChargeSessionDeleted"];
+                };
+            };
+            /** @description validation_error: body or parameters failed validation */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauthenticated: missing or invalid token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description internal_error: unexpected server error; details is empty */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    import_charge_sessions_api_v1_charge_sessions_import_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChargeSessionImport"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChargeSessionImportResult"];
+                };
+            };
+            /** @description validation_error: body or parameters failed validation */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauthenticated: missing or invalid token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description internal_error: unexpected server error; details is empty */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    charge_session_summary_api_v1_charge_sessions_summary_get: {
+        parameters: {
+            query?: {
+                /** @description Inclusive YYYY-MM (Asia/Kuala_Lumpur month) */
+                from_month?: string | null;
+                /** @description Inclusive YYYY-MM (Asia/Kuala_Lumpur month) */
+                to_month?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChargeSessionSummary"];
+                };
+            };
+            /** @description validation_error: body or parameters failed validation */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauthenticated: missing or invalid token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description internal_error: unexpected server error; details is empty */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    delete_charge_session_api_v1_charge_sessions__session_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description validation_error: body or parameters failed validation */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauthenticated: missing or invalid token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not_found: resource does not exist */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description internal_error: unexpected server error; details is empty */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_charging_rates_api_v1_charging_rates_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChargingRateList"];
+                };
+            };
+            /** @description unauthenticated: missing or invalid token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description internal_error: unexpected server error; details is empty */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    create_charging_rate_api_v1_charging_rates_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChargingRateCreate"];
+            };
+        };
+        responses: {
+            /** @description Identical replay of an existing rate */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChargingRateOut"];
+                };
+            };
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChargingRateOut"];
+                };
+            };
+            /** @description validation_error: body or parameters failed validation */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauthenticated: missing or invalid token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description conflict: same id with different content, or a rate already starts on that date */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description internal_error: unexpected server error; details is empty */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    delete_charging_rate_api_v1_charging_rates__rate_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rate_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description validation_error: body or parameters failed validation */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauthenticated: missing or invalid token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not_found: resource does not exist */
+            404: {
+                headers: {
                     [name: string]: unknown;
                 };
                 content: {

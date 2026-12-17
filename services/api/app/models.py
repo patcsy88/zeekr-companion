@@ -21,6 +21,7 @@ from sqlalchemy import (
     SmallInteger,
     String,
     Text,
+    UniqueConstraint,
     Uuid,
     desc,
     func,
@@ -722,4 +723,56 @@ class AutoSentrySettings(Base):
     __table_args__ = (
         CheckConstraint("id = 1", name="single_row"),
         CheckConstraint("quiet_minutes BETWEEN 5 AND 1440", name="quiet_valid"),
+    )
+
+
+class ChargeSession(Base):
+    """One home charging session (FR-13, approved 2026-12-16). Created only by import. Holds no
+    serial number, cost, duration, card or user name, or email. The rate and the cost are computed
+    on every read, never stored. `odometer_km_at_start` is a stored live reading's, taken at import.
+    """
+
+    __tablename__ = "charge_session"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    charger_label: Mapped[str] = mapped_column(String(40), nullable=False)
+    started_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    ended_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    energy_wh: Mapped[int] = mapped_column(Integer, nullable=False)
+    odometer_km_at_start: Mapped[int | None] = mapped_column(Integer)
+    created_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+    __table_args__ = (
+        CheckConstraint("energy_wh BETWEEN 1 AND 1000000", name="energy_range"),
+        CheckConstraint("ended_at >= started_at", name="end_not_before_start"),
+        CheckConstraint("started_at >= TIMESTAMPTZ '2000-01-01 00:00:00+00'", name="start_min"),
+        CheckConstraint(
+            "odometer_km_at_start IS NULL OR odometer_km_at_start BETWEEN 0 AND 10000000",
+            name="odometer_range",
+        ),
+        UniqueConstraint(
+            "charger_label", "started_at", name="uq_charge_session_charger_label_started_at"
+        ),
+        Index("ix_charge_session_history", desc("started_at"), desc("id")),
+    )
+
+
+class ChargingRate(Base):
+    """The owner's flat home charging rate from a date (FR-13). Hundredths of a sen per kWh, so
+    3000 is 30.00 sen. A rate is never edited: delete it and add another."""
+
+    __tablename__ = "charging_rate"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    effective_from: Mapped[dt.date] = mapped_column(Date, nullable=False, unique=True)
+    rate_centisen_per_kwh: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+    __table_args__ = (
+        CheckConstraint("rate_centisen_per_kwh BETWEEN 1 AND 100000", name="rate_range"),
+        CheckConstraint("effective_from >= DATE '2000-01-01'", name="effective_from_min"),
     )

@@ -226,3 +226,85 @@ def test_warranty_input_models_forbid_extra_fields(schema: dict[str, Any]) -> No
     assert (
         "template_ref" not in schema["components"]["schemas"]["WarrantyCoveragePatch"]["properties"]
     )
+
+
+CHARGE_SESSION_ROUTES = {
+    ("post", "/api/v1/charge-sessions/import"),
+    ("get", "/api/v1/charge-sessions"),
+    ("get", "/api/v1/charge-sessions/summary"),
+    ("delete", "/api/v1/charge-sessions/{session_id}"),
+    ("delete", "/api/v1/charge-sessions"),
+}
+CHARGING_RATE_ROUTES = {
+    ("get", "/api/v1/charging-rates"),
+    ("post", "/api/v1/charging-rates"),
+    ("delete", "/api/v1/charging-rates/{rate_id}"),
+}
+
+
+def test_charge_session_routes_exist_need_auth_and_document_errors(schema: dict[str, Any]) -> None:
+    found = {
+        (method, path)
+        for path, item in schema["paths"].items()
+        for method in item
+        if "charge-sessions" in path
+    }
+    assert found == CHARGE_SESSION_ROUTES  # no create, no edit, no single read
+    for method, path in CHARGE_SESSION_ROUTES:
+        op = schema["paths"][path][method]
+        assert op["security"] == [{"bearerAuth": []}]
+        assert {"400", "401", "500"} <= set(op["responses"])
+        assert "422" not in op["responses"]
+    paths = schema["paths"]
+    assert "200" in paths["/api/v1/charge-sessions/import"]["post"]["responses"]
+    assert "204" in paths["/api/v1/charge-sessions/{session_id}"]["delete"]["responses"]
+    assert "404" in paths["/api/v1/charge-sessions/{session_id}"]["delete"]["responses"]
+    assert "200" in paths["/api/v1/charge-sessions"]["delete"]["responses"]
+    list_params = {p["name"] for p in paths["/api/v1/charge-sessions"]["get"]["parameters"]}
+    assert list_params == {"limit", "cursor", "month"}
+    summary_params = {
+        p["name"] for p in paths["/api/v1/charge-sessions/summary"]["get"]["parameters"]
+    }
+    assert summary_params == {"from_month", "to_month"}
+    confirm = paths["/api/v1/charge-sessions"]["delete"]["parameters"][0]
+    assert (confirm["name"], confirm["required"], confirm["schema"]["const"]) == (
+        "confirm",
+        True,
+        "delete_all",
+    )
+
+
+def test_charging_rate_routes_exist_need_auth_and_document_errors(schema: dict[str, Any]) -> None:
+    found = {
+        (method, path)
+        for path, item in schema["paths"].items()
+        for method in item
+        if "charging-rates" in path
+    }
+    assert found == CHARGING_RATE_ROUTES
+    for method, path in CHARGING_RATE_ROUTES:
+        op = schema["paths"][path][method]
+        assert op["security"] == [{"bearerAuth": []}]
+        assert {"401", "500"} <= set(op["responses"])
+        assert "422" not in op["responses"]
+    post = schema["paths"]["/api/v1/charging-rates"]["post"]["responses"]
+    assert {"200", "201", "400", "409"} <= set(post)
+    delete = schema["paths"]["/api/v1/charging-rates/{rate_id}"]["delete"]["responses"]
+    assert {"204", "404"} <= set(delete)
+
+
+def test_charge_session_input_models_forbid_extra_fields(schema: dict[str, Any]) -> None:
+    schemas = schema["components"]["schemas"]
+    for name in ("ChargeSessionImport", "ChargeSessionImportRow", "ChargingRateCreate"):
+        assert schemas[name]["additionalProperties"] is False
+    assert set(schemas["ChargeSessionImportRow"]["properties"]) == {
+        "started_at",
+        "ended_at",
+        "energy_wh",
+    }
+    assert "created_at" not in schemas["ChargingRateCreate"]["properties"]
+    assert set(schemas["ChargeSessionPage"]["properties"]) == {"items", "next_cursor"}
+    assert set(schemas["ChargeSessionEfficiency"]["properties"]["status"]["enum"]) == {
+        "ok",
+        "not_enough_odometer_data",
+    }

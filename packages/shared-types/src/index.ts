@@ -40,6 +40,21 @@ export type ExpenseCategoryTotal = Schemas["ExpenseCategoryTotal"];
 export type ExpenseMonthTotal = Schemas["ExpenseMonthTotal"];
 export type ExpenseCategory = Expense["category"];
 
+export type ChargeSession = Schemas["ChargeSessionOut"];
+export type ChargeSessionPage = Schemas["ChargeSessionPage"];
+export type ChargeSessionImport = Schemas["ChargeSessionImport"];
+export type ChargeSessionImportRow = Schemas["ChargeSessionImportRow"];
+export type ChargeSessionImportResult = Schemas["ChargeSessionImportResult"];
+export type ChargeSessionChanged = Schemas["ChargeSessionChanged"];
+export type ChargeSessionSummary = Schemas["ChargeSessionSummary"];
+export type ChargeSessionMonth = Schemas["ChargeSessionMonth"];
+export type ChargeSessionEfficiency = Schemas["ChargeSessionEfficiency"];
+export type ChargeSessionCoverage = Schemas["ChargeSessionCoverage"];
+export type ChargeSessionDeleted = Schemas["ChargeSessionDeleted"];
+export type ChargingRate = Schemas["ChargingRateOut"];
+export type ChargingRateCreate = Schemas["ChargingRateCreate"];
+export type ChargingRateList = Schemas["ChargingRateList"];
+
 export type TyreEvent = Schemas["TyreEventOut"];
 export type TyreEventCreate = Schemas["TyreEventCreate"];
 export type TyreEventPatch = Schemas["TyreEventPatch"];

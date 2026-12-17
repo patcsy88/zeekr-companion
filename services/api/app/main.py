@@ -33,6 +33,8 @@ from app.openapi_docs import install as install_openapi_docs
 from app.routers import (
     advisory,
     auth,
+    charge_sessions,
+    charging_rates,
     expenses,
     geofence,
     live_vehicle,
@@ -76,8 +78,20 @@ def _error(
     return JSONResponse(status_code=status, content=body, headers=headers)
 
 
+# Lists whose rows are named by position in error details, like `sessions[3].energy_wh` (the
+# charger session import, FR-13). Other lists keep the dotted form, like `wheels.0`.
+_ROW_ADDRESSED = frozenset({"sessions"})
+
+
 def _field_name(loc: tuple[Any, ...]) -> str:
-    parts = [str(p) for p in loc if p not in ("body", "query", "path")]
+    parts: list[str] = []
+    for p in loc:
+        if p in ("body", "query", "path"):
+            continue
+        if isinstance(p, int) and parts and parts[-1] in _ROW_ADDRESSED:
+            parts[-1] = f"{parts[-1]}[{p}]"
+        else:
+            parts.append(str(p))
     return ".".join(parts) or "body"
 
 
@@ -205,6 +219,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         service_records.router,
         reminders.router,
         expenses.router,
+        charge_sessions.router,
+        charging_rates.router,
         tyre_events.router,
         warranty.router,
         advisory.router,

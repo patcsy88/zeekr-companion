@@ -10,6 +10,8 @@ from app.errors import Unauthenticated
 from app.repositories.advisory import AdvisoryRepository
 from app.repositories.auto_sentry_settings import AutoSentrySettingsRepository
 from app.repositories.car_command_log import CarCommandLogRepository
+from app.repositories.charge_sessions import ChargeSessionRepository
+from app.repositories.charging_rates import ChargingRateRepository
 from app.repositories.expenses import ExpenseRepository
 from app.repositories.geofence_settings import GeofenceSettingsRepository
 from app.repositories.live_readings import LiveReadingRepository
@@ -23,6 +25,8 @@ from app.repositories.warranty import WarrantyClaimRepository, WarrantyCoverageR
 from app.services.advisory import AdvisoryService
 from app.services.auth import AuthService
 from app.services.auto_sentry import AutoSentrySettingsService
+from app.services.charge_sessions import ChargeSessionService
+from app.services.charging_rates import ChargingRateService
 from app.services.expenses import ExpenseService
 from app.services.geofence_map import GeofenceMapService
 from app.services.geofence_settings import GeofenceSettingsService
@@ -75,6 +79,18 @@ def get_reminder_service(request: Request, session: SessionDep) -> ReminderServi
 
 def get_expense_service(session: SessionDep) -> ExpenseService:
     return ExpenseService(ExpenseRepository(session))
+
+
+def get_charge_session_service(request: Request, session: SessionDep) -> ChargeSessionService:
+    # With live readings off there is no odometer anchor. The import reads stored readings only.
+    live = LiveReadingRepository(session) if request.app.state.live_telemetry else None
+    return ChargeSessionService(
+        ChargeSessionRepository(session), ChargingRateRepository(session), live
+    )
+
+
+def get_charging_rate_service(session: SessionDep) -> ChargingRateService:
+    return ChargingRateService(ChargingRateRepository(session))
 
 
 def get_tyre_event_service(request: Request, session: SessionDep) -> TyreEventService:
@@ -155,6 +171,8 @@ VehicleServiceDep = Annotated[VehicleService, Depends(get_vehicle_service)]
 ServiceRecordServiceDep = Annotated[ServiceRecordService, Depends(get_service_record_service)]
 ReminderServiceDep = Annotated[ReminderService, Depends(get_reminder_service)]
 ExpenseServiceDep = Annotated[ExpenseService, Depends(get_expense_service)]
+ChargeSessionServiceDep = Annotated[ChargeSessionService, Depends(get_charge_session_service)]
+ChargingRateServiceDep = Annotated[ChargingRateService, Depends(get_charging_rate_service)]
 TyreEventServiceDep = Annotated[TyreEventService, Depends(get_tyre_event_service)]
 WarrantyCoverageServiceDep = Annotated[
     WarrantyCoverageService, Depends(get_warranty_coverage_service)

@@ -11,6 +11,11 @@ from zoneinfo import ZoneInfo
 KUALA_LUMPUR = ZoneInfo("Asia/Kuala_Lumpur")
 
 
+def now_utc() -> dt.datetime:
+    """The current instant in UTC. Rules that compare with "now" call this, so a test can fix it."""
+    return dt.datetime.now(dt.UTC)
+
+
 def today_kl(now: dt.datetime | None = None) -> dt.date:
     """The current calendar date in Asia/Kuala_Lumpur. `now` is injectable for tests."""
     instant = now if now is not None else dt.datetime.now(dt.UTC)
