@@ -50,6 +50,7 @@ Routers never query the database directly. Services never import HTTP types.
 | `reminder` | id, vehicle_id, kind, due_date, due_odometer, completed_at |
 | `warranty` / `warranty_claim` | coverage, start, end, claim details |
 | `tyre_event` | see "Tyres data model" below (replaces the `tyre_record` placeholder) |
+| `charge_session` / `charging_rate` | see "Home charger sessions data model" below |
 | `attachment` | id, owner_type, owner_id, path, mime_type |
 
 The slice implements `vehicle` and `service_record` first. Other tables are added in later increments, each with a migration.
@@ -215,6 +216,26 @@ Approved as drafted, with the tyre bound set to 0 to 500 kPa. Changing it now ne
 - **Concurrency:** a read and its insert run under one in-process lock, so two pages cause one Zeekr read.
 - **Implemented 2026-10-31 (build step 1, not deployed):** migration `0008` creates `live_reading` with the unique constraint on `observed_at` and the range checks above; `LiveReadingRepository.store` inserts with `ON CONFLICT DO NOTHING` and deletes rows older than 12 calendar months in the same transaction only when a row was inserted. A reading without a car timestamp, or with every data column empty, is not stored.
 - **Not stored in memory-only form:** the provider's cached snapshot stays in memory as now. The latest stored row is what the card returns inside the spacing window and after a restart.
+
+### Home charger sessions data model (approved 2026-12-16; FR-13 Phase A)
+
+Two new tables for the home charger sessions that the owner imports from the ChargerSync CSV, and for the flat rate that prices them. Contract: "Home charger sessions, Phase A" in `api-contracts.md`. Plan: `docs/product/home-charger-proposal.md`. Built locally on 2026-12-17, not released and not deployed.
+
+| Table | Fields |
+|---|---|
+| `charge_session` | `id` uuid PK (server generated), `charger_label` varchar(40), `started_at` timestamptz, `ended_at` timestamptz, `energy_wh` integer, `odometer_km_at_start` integer null, `created_at` timestamptz |
+| `charging_rate` | `id` uuid PK (client generated), `effective_from` date, `rate_centisen_per_kwh` integer, `created_at` timestamptz |
+
+- Check constraints (named, per `NAMING_CONVENTION`): `charge_session`: `energy_wh BETWEEN 1 AND 1000000`; `ended_at >= started_at`; `started_at >= 2000-01-01`; `odometer_km_at_start IS NULL OR BETWEEN 0 AND 10000000`. `charging_rate`: `rate_centisen_per_kwh BETWEEN 1 AND 100000`; `effective_from >= 2000-01-01`.
+- Unique: `charge_session (charger_label, started_at)`, which is a session's identity, so a repeated or simultaneous import cannot store one twice; `charging_rate (effective_from)`, so a date has one rate.
+- Index on `charge_session (started_at DESC, id DESC)` for the list and its cursor. At most 20,000 sessions and 200 rates. The rate is in hundredths of a sen per kWh, so 3,000 is 30.00 sen.
+- The rate in force, the estimated cost and the monthly efficiency are computed on every read in integers (round half up), never stored. The rate in force is the one with the latest `effective_from` on or before the Asia/Kuala_Lumpur date of `started_at`; months are Asia/Kuala_Lumpur months of `started_at`. Deleting a rate therefore changes the costs, and nothing is migrated.
+- **Not stored:** the charger serial number, the CSV `Duration` and `Cost`, any card or user name, any email. There is no free text column. The browser sends only a label, UTC times and integer Wh.
+- `odometer_km_at_start` is copied at import from a stored `live_reading` with an odometer (`LiveReadingRepository.odometer_anchor`): the earliest reading from `started_at` to `ended_at`, else the nearest within 2 hours of `started_at`, the earlier on a tie. It is null when there is none or live readings are off. There is no foreign key to `live_reading`, so the 12-month retention of readings does not touch a session, and sessions are kept until the owner deletes them. The import never calls the car.
+- One import runs at a time: it takes the transaction advisory lock `726_007` (the keys `726_001` to `726_006` are taken by the other caps and the advisory run), counts and inserts in one transaction, and is all or nothing. The rate cap uses `726_008` the same way the expense cap does.
+- The summary reads `expense` for one note only: the count and the `energy_wh` sum of charging expenses with an energy figure inside an `ok` month's span. Import, rate changes and deletion never create, change or read an expense, and there is no foreign key to `expense` or `service_record`. The advisory charging-cost check reads expenses only, so it is unchanged.
+- Migration `0025` adds both tables, with a downgrade that drops them and their rows. The backup dumps the whole database, so the tables are included without a change.
+- Web: online only. Nothing is cached by the service worker or queued.
 
 ## Offline and sync (proposed, see ADR-002)
 

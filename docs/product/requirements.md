@@ -18,7 +18,7 @@ Status: **confirmed**, **proposed** or **unverified**. Each requirement has an I
 | FR-10 | Attach a photo or document to a service record or expense | proposed |
 | FR-11 | Authenticate before any data is accessible | proposed |
 | FR-12 | Offer the official AWD Performance service schedule (every 40,000 km or 2 years, whichever comes first, the first visit with work; research M12) as a suggested reminder template. The owner reviews, edits and explicitly accepts it before any reminder is created. It is never applied silently. Not part of the initial vertical slice. Included in the Reminders slice (owner approved the slice 2026-10-22; see AC-10 to AC-29). | proposed |
-| FR-13 | Import home-charger sessions from a ChargerSync CSV that the owner downloads (the app never contacts ChargerSync), and show per month the kWh, an estimated cost at a flat rate the owner sets, and kWh per 100 km at the wall (Home charger slice, Phase A, drafted 2026-12-16: AC-109 to AC-124; plan `docs/product/home-charger-proposal.md`) | approved by the owner 2026-12-16 (AC-111 and AC-112 finalised 2026-12-17 from one real data row) |
+| FR-13 | Import home-charger sessions from a ChargerSync CSV that the owner downloads (the app never contacts ChargerSync), and show per month the kWh, an estimated cost at a flat rate the owner sets, and kWh per 100 km at the wall (Home charger slice, Phase A, drafted 2026-12-16: AC-109 to AC-124; plan `docs/product/home-charger-proposal.md`) | approved by the owner 2026-12-16 (AC-111 and AC-112 finalised 2026-12-17 from one real data row). Built locally 2026-12-17 (migration `0025`, API, web page and tests): not released, not deployed, not tried on a real ChargerSync file or a real iPhone |
 
 ## Non-functional requirements
 

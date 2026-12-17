@@ -1,6 +1,6 @@
 # Home charger sessions: import, cost and efficiency (proposal)
 
-Status: **draft of 2026-12-16. The same day the owner approved Phase A in outline and decided the five points under "Owner decisions". The owner approved the requirements (FR-13 and AC-109 to AC-124 in `requirements.md`) on 2026-12-16.** Nothing here is built, migrated or deployed. No code, migration, dependency or deploy is approved. Items marked **open** need an answer before the part that depends on them can be built. Labels follow AGENTS.md: `confirmed`, `proposed`, `unverified`.
+Status: **draft of 2026-12-16. The same day the owner approved Phase A in outline and decided the five points under "Owner decisions". The owner approved the requirements (FR-13 and AC-109 to AC-124 in `requirements.md`) on 2026-12-16.** **Phase A was built locally on 2026-12-17 at the owner's request** (migration `0025`, API, web, tests; `papaparse` 5.7.2 added): not released, not deployed, not tried on a real ChargerSync file or a real iPhone. Phase B is not built and not approved. A release and deploy still need the owner's approval. Items marked **open** need an answer before the part that depends on them can be built. Labels follow AGENTS.md: `confirmed`, `proposed`, `unverified`.
 
 ## Goal (owner, 2026-12-16)
 
