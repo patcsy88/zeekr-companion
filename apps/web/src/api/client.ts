@@ -71,7 +71,9 @@ const QUERY_RE = /^[A-Za-z0-9_.~%=&-]*$/;
  * paths (ADR-008) and /live-vehicle and /live-vehicle/history (ADR-009) are allowed as well, and so are
  * /geofence/settings (Piece C), /geofence/map (AC-92), /vehicle/sentry, /vehicle/sentry/log, /vehicle/sentry/state and /vehicle/sentry/events (ADR-010), and /vehicle/sentry/auto (ADR-011),
  * and /push/config, /push/subscriptions and /push/test (ADR-014), and /notification-rules,
- * /notification-rules/options and /notification-rules/{uuid} (ADR-015).
+ * /notification-rules/options and /notification-rules/{uuid} (ADR-015), and the home charger
+ * routes (FR-13): /charge-sessions, /charge-sessions/import, /charge-sessions/summary,
+ * /charge-sessions/{uuid}, /charging-rates and /charging-rates/{uuid}.
  * Anything else (traversal, encoded slashes, other hosts) is refused before fetch is called.
  */
 export function assertContractPath(path: string): void {
@@ -133,6 +135,25 @@ export function assertContractPath(path: string): void {
       query === undefined &&
       (parts.length === 2 || (parts.length === 3 && (parts[2] === 'options' || isUuid(parts[2]))));
     if (!rulesOk) throw new ClientError('Refused a request outside the API contract.');
+    return;
+  }
+  if (parts[1] === 'charge-sessions' || parts[1] === 'charging-rates') {
+    // Home charger sessions and the home rate (AC-109): online only, never queued or cached. Only
+    // the sessions collection takes a query (month, limit, cursor, confirm=delete_all).
+    const sub = parts[2];
+    const sessionsOk =
+      parts[1] === 'charge-sessions' &&
+      ((parts.length === 2 && (query === undefined || QUERY_RE.test(query))) ||
+        (parts.length === 3 &&
+          query === undefined &&
+          (sub === 'import' || sub === 'summary' || isUuid(sub))));
+    const ratesOk =
+      parts[1] === 'charging-rates' &&
+      query === undefined &&
+      (parts.length === 2 || (parts.length === 3 && isUuid(sub)));
+    if (extra.length > 0 || parts[0] !== '' || !(sessionsOk || ratesOk)) {
+      throw new ClientError('Refused a request outside the API contract.');
+    }
     return;
   }
   if (parts[1] === 'vehicle' && parts[2] === 'sentry') {

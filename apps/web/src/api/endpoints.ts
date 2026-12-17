@@ -1,5 +1,13 @@
 import { assertUuid, request } from './client';
 import type {
+  ChargeSessionDeleted,
+  ChargeSessionImport,
+  ChargeSessionImportResult,
+  ChargeSessionPage,
+  ChargeSessionSummary,
+  ChargingRate,
+  ChargingRateCreate,
+  ChargingRateList,
   ClaimEdit,
   CoverageEdit,
   WarrantyClaim,
@@ -201,4 +209,71 @@ export async function patchClaim(id: string, body: ClaimEdit): Promise<WarrantyC
 
 export async function deleteClaim(id: string): Promise<void> {
   await request({ method: 'DELETE', path: claimPath(id) });
+}
+
+// Home charger sessions and the home rate (FR-13, AC-109). Online only: nothing below is cached on
+// the device or queued, so each call goes straight to the API and fails when there is no connection.
+
+/** One batch of 1 to 200 sessions for one charger label. Idempotent per session. */
+export async function importChargeSessions(
+  body: ChargeSessionImport,
+): Promise<ChargeSessionImportResult> {
+  return (
+    await request<ChargeSessionImportResult>({
+      method: 'POST',
+      path: '/charge-sessions/import',
+      body,
+    })
+  ).data;
+}
+
+/** Newest first. `month` is `YYYY-MM`, the Asia/Kuala_Lumpur month of the start. */
+export async function listChargeSessions(
+  limit: number,
+  cursor: string | null,
+  month: string | null = null,
+): Promise<ChargeSessionPage> {
+  const q = new URLSearchParams({ limit: String(limit) });
+  if (cursor !== null) q.set('cursor', cursor);
+  if (month !== null) q.set('month', month);
+  return (
+    await request<ChargeSessionPage>({ method: 'GET', path: `/charge-sessions?${q.toString()}` })
+  ).data;
+}
+
+export async function getChargeSessionSummary(): Promise<ChargeSessionSummary> {
+  return (await request<ChargeSessionSummary>({ method: 'GET', path: '/charge-sessions/summary' }))
+    .data;
+}
+
+const chargeSessionPath = (id: string) => `/charge-sessions/${encodeURIComponent(assertUuid(id))}`;
+
+export async function deleteChargeSession(id: string): Promise<void> {
+  await request({ method: 'DELETE', path: chargeSessionPath(id) });
+}
+
+/** Deletes every session. The API refuses it without `confirm=delete_all`. */
+export async function deleteAllChargeSessions(): Promise<ChargeSessionDeleted> {
+  return (
+    await request<ChargeSessionDeleted>({
+      method: 'DELETE',
+      path: '/charge-sessions?confirm=delete_all',
+    })
+  ).data;
+}
+
+export async function listChargingRates(): Promise<ChargingRateList> {
+  return (await request<ChargingRateList>({ method: 'GET', path: '/charging-rates' })).data;
+}
+
+/** Idempotent on `id`: a replay of the same body is 200, a different body or date is 409. */
+export async function createChargingRate(body: ChargingRateCreate): Promise<ChargingRate> {
+  return (await request<ChargingRate>({ method: 'POST', path: '/charging-rates', body })).data;
+}
+
+export async function deleteChargingRate(id: string): Promise<void> {
+  await request({
+    method: 'DELETE',
+    path: `/charging-rates/${encodeURIComponent(assertUuid(id))}`,
+  });
 }

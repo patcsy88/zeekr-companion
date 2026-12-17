@@ -1,6 +1,6 @@
 # Web (npm) components
 
-Declared in `apps/web/package.json`; versions are from `apps/web/package-lock.json` (2026-12-05). Every version is pinned exactly.
+Declared in `apps/web/package.json`; versions are from `apps/web/package-lock.json` (2026-12-05; `papaparse` added 2026-12-17). Every version is pinned exactly.
 
 ## Shipped in the app
 
@@ -11,10 +11,23 @@ Declared in `apps/web/package.json`; versions are from `apps/web/package-lock.js
 | react-router-dom           | 7.18.7  | MIT        | Page routing                     |
 | @base-ui/react             | 1.9.0   | MIT        | Accessible UI parts              |
 | idb                        | 8.0.4   | ISC        | Offline storage (IndexedDB)      |
+| papaparse                  | 5.7.2   | MIT        | CSV import (FR-13, 2026-12-17)   |
 | class-variance-authority   | 0.7.1   | Apache-2.0 | Button and component styles      |
 | clsx                       | 2.1.1   | MIT        | Class names                      |
 | tailwind-merge             | 3.7.0   | MIT        | Class names                      |
 | @fontsource-variable/inter | 5.3.0   | OFL-1.1    | The Inter font                   |
+
+## papaparse (added 2026-12-17, FR-13, AC-124)
+
+The one CSV parser for the home charger import. Everything below was read from the installed package in `node_modules/papaparse` and from the audit run on 2026-12-17.
+
+- **Licence:** MIT. The `license` field of its `package.json` says `MIT`, and its `LICENSE` file is the MIT licence, "Copyright (c) 2015 Matthew Holt".
+- **Version:** 5.7.2, pinned exactly in `apps/web/package.json` (`npm install --save-exact`). The lock file gains only this package; no other version changed.
+- **Dependencies:** none at run time. The `devDependencies` in its own `package.json` are not installed.
+- **Types:** the package ships none. No `@types/papaparse` is added, so this is the only new dependency. `apps/web/src/types/papaparse.d.ts` declares the one call the app makes, `parse(text, config)`.
+- **Use:** `apps/web/src/lib/chargerCsv.ts` only. It splits the text of the file into records, in the browser, with the comma delimiter fixed so the library never guesses one. No worker and no streaming are used, so the Content-Security-Policy is unchanged. The file is never uploaded.
+- **Size:** 19,025 bytes minified, 6,918 bytes gzipped (the `browser` build the bundler uses).
+- **Audit, `npm audit --audit-level=high`, 2026-12-17:** `papaparse` has no advisory. The run is not clean, because of two findings that are in the tree without this change (the lock file at the previous commit gives the same two): `vite` 8.3.4 (critical, GHSA-p4f5-76q4-ffq7, the development server; affects 8.3.0 up to 8.3.6) and `semver` 6.3.1 (moderate, GHSA-rfgr-cjwv-66j6, reached through `@babel/core` and `workbox-build`). Both are build-time only and neither was touched here.
 
 ## Build and test only
 

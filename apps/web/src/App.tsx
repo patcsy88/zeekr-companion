@@ -8,6 +8,9 @@ import { TabIcon } from './components/TabIcon';
 import { UpdatePrompt } from './components/UpdatePrompt';
 import { useSession } from './data/hooks';
 import { AdvisoryPage } from './pages/AdvisoryPage';
+import { ChargingImportPage } from './pages/ChargingImportPage';
+import { ChargingRatePage } from './pages/ChargingRatePage';
+import { ChargingSessionsPage } from './pages/ChargingSessionsPage';
 import { GeofencePage } from './pages/GeofencePage';
 import { LiveHistoryPage } from './pages/LiveHistoryPage';
 import { SentryPage } from './pages/SentryPage';
@@ -122,6 +125,9 @@ function Layout() {
               <Route path="/vehicle" element={<VehiclePage />} />
               <Route path="/driving" element={<DrivingPage />} />
               <Route path="/energy" element={<EnergyPage />} />
+              <Route path="/energy/charging" element={<ChargingSessionsPage />} />
+              <Route path="/energy/charging/import" element={<ChargingImportPage />} />
+              <Route path="/energy/charging/rate" element={<ChargingRatePage />} />
               <Route path="/setup" element={<SetupPage />} />
               <Route path="/setup/renewals" element={<RenewalsPage />} />
               <Route path="/setup/notifications" element={<NotificationsPage />} />

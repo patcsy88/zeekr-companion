@@ -40,7 +40,14 @@ export const MAIN_TABS: MainTab[] = [
       { to: '/geofence', label: 'Geofence' },
     ],
   },
-  { key: 'energy', label: 'Energy', to: '/energy', owns: (p) => p === '/energy', subs: [] },
+  {
+    key: 'energy',
+    label: 'Energy',
+    to: '/energy',
+    // Home charging (FR-13) lives under Energy but is not a tab, and has no sub-tabs of its own.
+    owns: (p) => p === '/energy' || under(p, '/energy/charging'),
+    subs: [],
+  },
   {
     key: 'maintenance',
     label: 'Maintenance',
