@@ -5,7 +5,7 @@ import uuid
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import Select, delete, desc, func, select, tuple_
+from sqlalchemy import ColumnElement, delete, desc, func, select, tuple_
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
@@ -33,14 +33,18 @@ class Subtotal:
     count: int
 
 
-def _filtered[S: Select[Any]](stmt: S, flt: ExpenseFilter) -> S:
+def _criteria(flt: ExpenseFilter) -> list[ColumnElement[bool]]:
+    """The WHERE terms of a filter. A list, not a function of the statement, because SQLAlchemy 2.1
+    types `Select` by its column tuple, so one helper cannot accept both `select(Expense)` and a
+    grouped three-column select."""
+    out: list[ColumnElement[bool]] = []
     if flt.category is not None:
-        stmt = stmt.where(Expense.category == flt.category)
+        out.append(Expense.category == flt.category)
     if flt.date_from is not None:
-        stmt = stmt.where(Expense.date >= flt.date_from)
+        out.append(Expense.date >= flt.date_from)
     if flt.date_to is not None:
-        stmt = stmt.where(Expense.date <= flt.date_to)
-    return stmt
+        out.append(Expense.date <= flt.date_to)
+    return out
 
 
 class ExpenseRepository:
@@ -105,11 +109,10 @@ class ExpenseRepository:
 
     def list_page(self, limit: int, after: HistoryKey | None, flt: ExpenseFilter) -> list[Expense]:
         """Up to `limit` expenses strictly after `after` in newest-first order."""
-        stmt = _filtered(
-            select(Expense).order_by(
-                desc(Expense.date), desc(Expense.created_at), desc(Expense.id)
-            ),
-            flt,
+        stmt = (
+            select(Expense)
+            .where(*_criteria(flt))
+            .order_by(desc(Expense.date), desc(Expense.created_at), desc(Expense.id))
         )
         if after is not None:
             stmt = stmt.where(
@@ -125,8 +128,10 @@ class ExpenseRepository:
         month = func.to_char(Expense.date, "YYYY-MM")
         out: list[list[Subtotal]] = []
         for key in (Expense.category, month):
-            stmt = _filtered(
-                select(key, func.sum(Expense.amount_minor), func.count()).group_by(key), flt
+            stmt = (
+                select(key, func.sum(Expense.amount_minor), func.count())
+                .where(*_criteria(flt))
+                .group_by(key)
             )
             out.append(
                 [Subtotal(str(k), int(s), int(c)) for k, s, c in self._session.execute(stmt)]
