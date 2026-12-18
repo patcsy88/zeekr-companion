@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { PRODUCTION_CSP } from '../csp';
+import { BASE_CSV } from './charging-fixtures';
 import { addRecord, safePastDate, signIn, unique } from './helpers';
 
 // Runs the app under the production CSP (served by vite preview, copied from infra/Caddyfile) and
@@ -51,6 +52,36 @@ test('using the whole app raises no CSP violation', async ({ page }) => {
   await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
   await expect(page.getByRole('heading', { name: 'Service history' })).toBeVisible();
   await page.getByRole('button', { name: 'Sync now' }).click();
+
+  // Home charging (FR-13): reading a file in the browser, the import, a rate, and the deletes.
+  await page.getByRole('link', { name: 'Energy', exact: true }).click();
+  const homeCharging = page.getByRole('navigation', { name: 'Home charging pages' });
+  await page
+    .getByRole('region', { name: 'Home charging' })
+    .getByRole('link', { name: 'Import', exact: true })
+    .click();
+  await page.getByLabel('ChargerSync CSV file').setInputFiles({
+    name: 'export.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(BASE_CSV, 'utf-8'),
+  });
+  await page.getByRole('button', { name: 'Import 4 new sessions' }).click();
+  await expect(page.getByTestId('import-result')).toContainText('Created: 4');
+  await homeCharging.getByRole('link', { name: 'Rate' }).click();
+  await page.getByLabel('Rate (sen per kWh)').fill('31.5');
+  await page.getByLabel('Effective from').fill('2026-01-01');
+  await page.getByRole('button', { name: 'Save rate' }).click();
+  await expect(page.getByTestId('rate-notice')).toHaveText('Rate saved.');
+  await homeCharging.getByRole('link', { name: 'Sessions' }).click();
+  await expect(page.getByTestId('month-summary')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Delete all sessions' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Yes, delete all' }).click();
+  await expect(page.getByText('No home charging sessions yet.')).toBeVisible();
+  await homeCharging.getByRole('link', { name: 'Rate' }).click();
+  await page.getByRole('button', { name: /^Delete the rate from/ }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Yes, delete' }).click();
+  await expect(page.getByTestId('rate-notice')).toHaveText('Rate deleted.');
+
   await page.reload(); // the service worker registers and serves the shell
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
   expect(violations).toEqual([]);
